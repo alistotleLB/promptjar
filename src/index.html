@@ -59,12 +59,17 @@
 <div class="overlay" id="viewOverlay">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="vTitle">
     <div class="modal-head">
-      <div><span class="tag" id="vTag"></span><h2 id="vTitle"></h2></div>
+      <div><span class="tag" id="vTag"></span><h2 id="vTitle"></h2><p class="desc" id="vDesc" hidden></p></div>
       <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <p class="prompt-full" id="vText"></p>
     <div class="fields" id="vFills"></div>
+    <div class="confirm-zone" id="vDelZone" hidden>
+      <p>Delete this prompt? This can’t be undone.</p>
+      <div class="modal-actions"><button class="btn btn-ghost" id="vDelNo">Keep it</button><button class="btn btn-danger" id="vDelYes">Delete prompt</button></div>
+    </div>
     <div class="modal-actions">
+      <button class="btn-link" id="vDelete">Delete</button>
       <button class="btn btn-ghost" id="vEdit">Edit</button>
       <button class="btn btn-ink" id="vCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Copy prompt</button>
     </div>
@@ -80,15 +85,11 @@
     </div>
     <div class="fields">
       <div class="field" id="fName"><label for="eName">Name</label><input id="eName" maxlength="120" placeholder="YouTube script outline" aria-describedby="eNameErr"><span class="err" id="eNameErr">Give your prompt a name.</span></div>
+      <div class="field"><label for="eDesc">Description <span class="optional">(optional)</span></label><textarea id="eDesc" class="short" maxlength="300" placeholder="What it’s for, or when you use it" aria-describedby="eDescHint"></textarea><span class="hint" id="eDescHint">Shown under the name when you open the prompt.</span></div>
       <div class="field"><label for="eJar">Jar</label><select id="eJar"></select></div>
       <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="20000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><span class="err" id="eTextErr">Write the prompt text.</span></div>
     </div>
-    <div class="confirm-zone" id="eDelZone" hidden>
-      <p>Delete this prompt? This can’t be undone.</p>
-      <div class="modal-actions"><button type="button" class="btn btn-ghost" id="eDelNo">Keep it</button><button type="button" class="btn btn-danger" id="eDelYes">Delete prompt</button></div>
-    </div>
     <div class="modal-actions">
-      <button type="button" class="btn-link" id="eDelete" hidden>Delete prompt</button>
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" class="btn btn-orange" id="eSave">Save prompt</button>
     </div>

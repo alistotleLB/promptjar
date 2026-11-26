@@ -10,7 +10,7 @@ A pretty, easy-to-use desktop library for saving prompts in colored "jars" and c
 Works:   PromptJar 0.1.0 desktop app (Electron). Jars, search, favorites, recently used, {blanks} fill-in + copy,
          add/edit/delete prompts, new/edit/delete jars, back up / restore. Saves to Documents\PromptJar\library.json.
 Builds:  release/PromptJar-Setup-0.1.0.exe (122 MB), release/PromptJar-0.1.0-portable.exe (111 MB), unsigned (not in git).
-Tests:   npm test 19/19, test:desktop 14/14 (2026-11-26, commit 2d212f6). Packaged exe starts and creates library.json.
+Tests:   npm test 20/20, test:desktop 15/15 (2026-11-26, commit 2d212f6). Packaged exe starts and creates library.json.
 Broken:  nothing known.
 Not yet tried by Ali: installing and using the real app (checklist C2).
 Waiting on Ali: C2, since 2026-11-26.
@@ -77,6 +77,8 @@ Storage: build output in release/ (git-ignored).
 | N-003 | 2026-11-26 | "Disable all unneeded connectors for this project." | done: Claude Docs off. DaVinci Resolve is user-config, Ali removes it via /mcp. |
 | N-004 | 2026-11-26 | "Yes, a desktop app. Let's also publish it on my github as a new repo" | done 2026-11-26 (private repo) |
 | N-005 | 2026-11-26 | "Yes, Electron" | done 2026-11-26 |
+| N-006 | 2026-11-26 | "1 - Move the delete button here" (screenshot: left of Edit in the prompt view) | done 2026-11-26 |
+| N-007 | 2026-11-26 | "2- Add an optional description section that is editable from the edit page, and is visible on the expanded prompt view unter the prompt title." | done 2026-11-26. Claude's calls: max 300 characters, included in search, not shown on cards. |
 
 ### Approved and locked     (changing these needs Ali's yes)
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
@@ -100,11 +102,13 @@ NEXT      Ali runs C2:
           1. Run the installer (SmartScreen: More info -> Run anyway) -> PromptJar opens with 11 example prompts.
           2. Add a prompt with a {blank}, close PromptJar, open it again -> your prompt is still there.
           3. "Fill in and copy" on it, type in the blank, Copy prompt, paste into Notepad -> your words are in it.
-          4. Click the pencil next to a jar, delete it, move its prompts to another jar -> no prompt disappears.
-          5. Click "Back up" in the sidebar, save the file -> a .json file appears where you saved it.
+          4. Open a prompt, click Edit, add a description, save -> it shows under the name. Then click Delete (bottom left) -> it asks before deleting.
+          5. Click the pencil next to a jar, delete it, move its prompts to another jar -> no prompt disappears.
+          6. Click "Back up" in the sidebar, save the file -> a .json file appears where you saved it.
 
 ## Log                       (append only, dated, real numbers; always last)
 - 2026-11-26 project file created. Folder was empty. Built clickable mockup of Option A in playful style.
 - 2026-11-26 Sonnet design/accessibility review: 8 a11y, 6 usability, 4 JS findings. Applied the a11y + JS fixes and 4 of 6 usability fixes (skipped: Mac shortcut label, "discard changes?" prompt, both fine for a mockup). Browser check passed, 0 console errors.
 - 2026-11-26 Ali approved the mockup and chose Electron. Built the app reusing ShotRef's shell/updater/test pattern. First pass: unit 15/15, desktop 11/11.
 - 2026-11-26 Opus code review: 3 high, 4 medium, 4 low. All fixed (load errors no longer treated as damage; before-restore copy; daily snapshots; fsync; close asks when saves fail; menu doesn't wipe typing; no count caps; Object.create(null) for blanks; icon in package). Unit 19/19, desktop 14/14, packaged exe starts. Pushed to private repo alistotleLB/promptjar (commit 27ffbd1, main).
+- 2026-11-26 Delete moved from the edit form to the prompt view (left of Edit, inline confirm). Optional description (300 chars) in edit form, shown under the title, searchable. Unit 20/20, desktop 15/15. Installer rebuilt.

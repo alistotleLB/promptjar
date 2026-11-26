@@ -6,7 +6,7 @@ const path = require('path');
 
 const COLORS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
 const ICONS = ['video', 'pen', 'people', 'chat', 'doc', 'star', 'bulb', 'code', 'heart', 'music'];
-const LIMITS = { jarName: 40, title: 120, text: 20000 }; /* same as the maxlength of the page's fields; there is no cap on how many */
+const LIMITS = { jarName: 40, title: 120, description: 300, text: 20000 }; /* same as the maxlength of the page's fields; there is no cap on how many */
 const SNAPSHOT_DAYS = 14;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -66,6 +66,7 @@ function normalizeLibrary(raw) {
     pids.add(id);
     prompts.push({
       id, title, text,
+      description: str(p.description, LIMITS.description).trim(), /* optional, '' when empty */
       jarId: jarIds.has(p.jarId) ? p.jarId : jars[0].id,
       fav: p.fav === true,
       lastUsed: Number.isFinite(p.lastUsed) ? p.lastUsed : 0,

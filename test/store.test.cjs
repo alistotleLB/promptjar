@@ -135,3 +135,13 @@ test('no cap on how many jars or prompts are kept', () => {
   assert.equal(n.prompts.length, 6011);
   assert.equal(n.prompts[n.prompts.length - 1].jarId, 'j79');
 });
+
+test('description is optional, kept when given, trimmed and capped', () => {
+  const lib = store.defaultLibrary();
+  lib.prompts[0].description = '  For my weekly vlog  ';
+  lib.prompts[1].description = 'x'.repeat(500);
+  const n = store.normalizeLibrary(lib);
+  assert.equal(n.prompts[0].description, 'For my weekly vlog');
+  assert.equal(n.prompts[1].description.length, 300);
+  assert.equal(n.prompts[2].description, '');
+});

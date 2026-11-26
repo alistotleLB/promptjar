@@ -135,14 +135,37 @@ t('new jar, then delete a jar with prompts: prompts move, nothing lost', async (
   kill(a.app);
 });
 
-t('delete a prompt asks first', async () => {
+t('delete a prompt from its view: asks first, "keep it" keeps it', async () => {
   const a = await launch();
   await a.page.click('[data-open="starter-2"]');
-  await a.page.click('#vEdit');
-  await a.page.click('#eDelete');
-  await a.page.click('#eDelYes');
-  await waitSaved(a.file, l => l.prompts.length === 10);
+  await a.page.click('#vDelete');
+  assert.ok(await a.page.locator('#vDelZone').isVisible());
+  await a.page.click('#vDelNo');
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.length), 11);
+  await a.page.click('#vDelete');
+  await a.page.click('#vDelYes');
+  assert.ok(!(await a.page.locator('#viewOverlay.open').count()));
+  await waitSaved(a.file, l => l.prompts.length === 10 && !l.prompts.some(p => p.id === 'starter-2'));
+  assert.equal(await a.page.locator('#editOverlay #eDelete').count(), 0);
   kill(a.app);
+});
+
+t('description: optional, saved, shown under the title, searchable', async () => {
+  const a = await launch();
+  await a.page.click('[data-open="starter-2"]');
+  assert.ok(await a.page.locator('#vDesc').isHidden());
+  await a.page.click('#vEdit');
+  await a.page.fill('#eDesc', 'For client posts on Fridays');
+  await a.page.click('#eSave');
+  await waitSaved(a.file, l => l.prompts.find(p => p.id === 'starter-2').description === 'For client posts on Fridays');
+  kill(a.app);
+  const b = await launch(a.dataDir);
+  await b.page.click('[data-open="starter-2"]');
+  assert.equal(await b.page.textContent('#vDesc'), 'For client posts on Fridays');
+  await b.page.keyboard.press('Escape');
+  await b.page.fill('#q', 'fridays');
+  assert.equal(await b.page.locator('.card').count(), 1);
+  kill(b.app);
 });
 
 t('back up writes a valid file; restoring a non-PromptJar file is refused', async () => {

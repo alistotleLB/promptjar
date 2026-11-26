@@ -109,7 +109,7 @@ function visible() {
   const q = $('#q').value.trim().toLowerCase();
   let list = lib.prompts.filter(p => view.type === 'fav' ? p.fav : view.type === 'jar' ? p.jarId === view.id : view.type === 'recent' ? p.lastUsed > 0 : true);
   if (view.type === 'recent') list = [...list].sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 12);
-  if (q) list = list.filter(p => (p.title + ' ' + p.text + ' ' + jar(p.jarId).name).toLowerCase().includes(q));
+  if (q) list = list.filter(p => (p.title + ' ' + (p.description || '') + ' ' + p.text + ' ' + jar(p.jarId).name).toLowerCase().includes(q));
   return [...list].sort(sort === 'az' ? (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) : view.type === 'recent' ? (a, b) => b.lastUsed - a.lastUsed : (a, b) => recency(b) - recency(a));
 }
 
@@ -223,6 +223,9 @@ function openView(p) {
   const j = jar(p.jarId);
   $('#vTag').textContent = j.name; $('#vTag').className = 'tag c-' + j.color;
   $('#vTitle').textContent = p.title;
+  $('#vDesc').textContent = p.description || '';
+  $('#vDesc').hidden = !p.description;
+  $('#vDelZone').hidden = true;
   $('#vText').innerHTML = withBlanks(p.text);
   const b = blanksOf(p.text);
   $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks</h3>' + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep {${esc(x)}}"></div>`).join('') : '';
@@ -237,9 +240,9 @@ function openEdit(p) {
   $('#eSave').textContent = p ? 'Save changes' : 'Save prompt';
   $('#eJar').innerHTML = lib.jars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
   $('#eName').value = p ? p.title : '';
+  $('#eDesc').value = p ? (p.description || '') : '';
   $('#eText').value = p ? p.text : '';
   $('#eJar').value = p ? p.jarId : (view.type === 'jar' ? view.id : lib.jars[0].id);
-  $('#eDelete').hidden = !p; $('#eDelZone').hidden = true;
   ['#fName', '#fText'].forEach(f => $(f).classList.remove('invalid'));
   ['#eName', '#eText'].forEach(f => $(f).removeAttribute('aria-invalid'));
   openOverlay('#editOverlay', '#eName');
@@ -252,16 +255,19 @@ $('#editForm').addEventListener('submit', e => {
   $('#fText').classList.toggle('invalid', !okText); $('#eText').setAttribute('aria-invalid', !okText);
   if (!okName) { $('#eName').focus(); return; }
   if (!okText) { $('#eText').focus(); return; }
-  if (editing) { Object.assign(editing, { title, text, jarId: $('#eJar').value }); toast('Changes saved'); }
-  else { lib.prompts.push({ id: uid(), jarId: $('#eJar').value, title, text, fav: false, lastUsed: 0, created: Date.now() }); toast('Prompt saved'); }
+  const description = $('#eDesc').value.trim();
+  if (editing) { Object.assign(editing, { title, description, text, jarId: $('#eJar').value }); toast('Changes saved'); }
+  else { lib.prompts.push({ id: uid(), jarId: $('#eJar').value, title, description, text, fav: false, lastUsed: 0, created: Date.now() }); toast('Prompt saved'); }
   persist(); closeOverlays(); render();
 });
-$('#eDelete').addEventListener('click', () => { $('#eDelZone').hidden = false; $('#eDelNo').focus(); });
-$('#eDelNo').addEventListener('click', () => { $('#eDelZone').hidden = true; $('#eDelete').focus(); });
-$('#eDelYes').addEventListener('click', () => {
-  if (!editing) return;
-  lib.prompts = lib.prompts.filter(p => p !== editing);
-  editing = null; persist(); closeOverlays(); render(); toast('Prompt deleted');
+
+/* delete from the prompt view, with an inline "are you sure" */
+$('#vDelete').addEventListener('click', () => { $('#vDelZone').hidden = false; $('#vDelNo').focus(); });
+$('#vDelNo').addEventListener('click', () => { $('#vDelZone').hidden = true; $('#vDelete').focus(); });
+$('#vDelYes').addEventListener('click', () => {
+  if (!current) return;
+  lib.prompts = lib.prompts.filter(p => p !== current);
+  current = null; lastFocus = null; persist(); closeOverlays(); render(); $('#q').focus(); toast('Prompt deleted');
 });
 
 /* add / edit jar */
