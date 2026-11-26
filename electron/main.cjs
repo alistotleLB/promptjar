@@ -13,6 +13,7 @@ const DATA_FILE = path.join(DATA_DIR, 'library.json');
 
 let win = null;
 let closeAllowed = false;
+let closeTimer = null;
 
 /* ---------- small settings file (update preference) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
@@ -31,14 +32,27 @@ const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send
 const today = () => new Date().toISOString().slice(0, 10);
 
 /* ---------- IPC (the page is not trusted: check every input) ---------- */
+/* if the file couldn't be read, nothing may be written over it this session */
+let loadFailed = false;
 ipcMain.handle('pj:load', async () => {
-  try { const r = await store.loadLibrary(DATA_FILE); return { ...r, path: DATA_FILE }; }
-  catch (e) { console.error('PromptJar: load failed', e); return { library: store.defaultLibrary(), notice: 'PromptJar couldn’t open your prompts file (' + plainError(e) + '). Changes may not save.', path: DATA_FILE }; }
+  try { const r = await store.loadLibrary(DATA_FILE); loadFailed = false; return { ...r, path: DATA_FILE }; }
+  catch (e) {
+    console.error('PromptJar: load failed', e);
+    loadFailed = true;
+    return { library: null, readOnly: true, notice: 'PromptJar couldn’t open your prompts file (' + plainError(e) + '). It may be locked by OneDrive or antivirus. Your prompts are safe: close PromptJar and open it again in a minute.', path: DATA_FILE };
+  }
 });
 
 ipcMain.handle('pj:save', async (e, library) => {
+  if (loadFailed) return { ok: false, error: 'your prompts file couldn’t be opened, so PromptJar won’t write over it.' };
   try { await store.saveLibrary(DATA_FILE, library); return { ok: true }; }
   catch (err) { console.error('PromptJar: save failed', err); return { ok: false, error: plainError(err) }; }
+});
+
+ipcMain.handle('pj:keep-copy', async () => {
+  if (loadFailed) return { ok: false, error: 'your prompts file couldn’t be opened.' };
+  try { await store.idle(); return { ok: true, name: await store.keepCopy(DATA_FILE, 'before-restore') }; }
+  catch (err) { console.error('PromptJar: keep copy failed', err); return { ok: false, error: plainError(err) }; }
 });
 
 ipcMain.handle('pj:export', async (e, library) => {
@@ -66,14 +80,18 @@ ipcMain.handle('pj:import', async () => {
 });
 
 ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
-ipcMain.on('pj:close-ok', () => { closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
+ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
+ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; });
+/* the page heard the close request and is saving: don't force-close while it works */
+ipcMain.on('pj:flush-ack', () => { clearTimeout(closeTimer); closeTimer = null; });
 ipcMain.on('pj:version-sync', e => { e.returnValue = app.getVersion(); });
 
 /* ---------- menu ---------- */
 function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'File', submenu: [
-      { label: 'Add a prompt', accelerator: 'CmdOrCtrl+N', click: () => send('pj:menu', 'add') },
+      /* Ctrl+N is handled by the page itself (it knows when a dialog is open); registerAccelerator:false only shows the label */
+      { label: 'Add a prompt', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => send('pj:menu', 'add') },
       { type: 'separator' },
       { label: 'Back up your prompts…', click: () => send('pj:menu', 'backup') },
       { label: 'Restore from a backup…', click: () => send('pj:menu', 'restore') },
@@ -118,13 +136,18 @@ function createWindow() {
     } else if (p.selectionText && p.selectionText.trim()) tpl.push({ role: 'copy' });
     if (tpl.length) Menu.buildFromTemplate(tpl).popup({ window: win });
   });
-  /* let the page finish its last save before closing; never trap the window if the page is stuck */
+  /* let the page finish its last save before closing. If the page doesn't answer within 2 s it is stuck:
+     close anyway rather than trap the window (main still waits for any save already running, see window-all-closed). */
   win.on('close', e => {
     if (closeAllowed || wc.isCrashed() || wc.isLoading()) return;
     e.preventDefault();
-    send('pj:flush');
-    setTimeout(() => { closeAllowed = true; if (win && !win.isDestroyed()) win.close(); }, 2000).unref();
+    if (closeTimer) return; /* already asked */
+    send('pj:flush', 'close');
+    closeTimer = setTimeout(() => { closeAllowed = true; if (win && !win.isDestroyed()) win.close(); }, 2000);
   });
+  /* Windows is shutting down or logging off: save right away (there may be no time to ask) */
+  win.on('query-session-end', () => send('pj:flush', 'now'));
+  win.on('session-end', () => send('pj:flush', 'now'));
   win.on('closed', () => { win = null; });
   win.loadFile(PAGE);
 }
@@ -140,5 +163,6 @@ else {
     createWindow();
     updater.scheduleAutoCheck();
   });
-  app.on('window-all-closed', () => { if (updater.installRequested()) updater.install(); else app.quit(); });
+  /* wait for any save still running before quitting */
+  app.on('window-all-closed', () => { store.idle().then(() => { if (updater.installRequested()) updater.install(); else app.quit(); }); });
 }

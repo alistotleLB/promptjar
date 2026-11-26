@@ -7,8 +7,11 @@ contextBridge.exposeInMainWorld('promptjar', {
   exportBackup: library => ipcRenderer.invoke('pj:export', library),
   importBackup: () => ipcRenderer.invoke('pj:import'),
   showDataFolder: () => ipcRenderer.send('pj:show-folder'),
+  keepCopy: () => ipcRenderer.invoke('pj:keep-copy'),
   closeOk: () => ipcRenderer.send('pj:close-ok'),
+  closeCancel: () => ipcRenderer.send('pj:close-cancel'),
   version: ipcRenderer.sendSync('pj:version-sync'),
   onMenu: cb => ipcRenderer.on('pj:menu', (e, cmd) => cb(String(cmd))),
-  onFlush: cb => ipcRenderer.on('pj:flush', () => cb()),
+  /* mode: 'close' (the window wants to close) or 'now' (Windows is shutting down: just save) */
+  onFlush: cb => ipcRenderer.on('pj:flush', (e, mode) => { if (mode === 'close') ipcRenderer.send('pj:flush-ack'); cb(mode === 'close' ? 'close' : 'now'); }),
 });

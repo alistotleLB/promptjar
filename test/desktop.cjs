@@ -174,7 +174,52 @@ t('restore from a good backup replaces the prompts after asking', async () => {
   await a.page.click('#restoreBtn');
   await a.page.click('#askYes');
   await waitSaved(a.file, l => l.prompts.length === 2);
-  assert.ok(readLib(a.file + '.bak').prompts.length === 11);
+  const kept = fs.readdirSync(a.dataDir).find(f => f.startsWith('library.before-restore-'));
+  assert.ok(kept, 'a before-restore copy exists');
+  assert.equal(readLib(path.join(a.dataDir, kept)).prompts.length, 11);
+  /* later saves must not touch that copy */
+  await a.page.click('[data-star]');
+  await sleep(600);
+  assert.equal(readLib(path.join(a.dataDir, kept)).prompts.length, 11);
+  kill(a.app);
+});
+
+t('a prompts file that can not be read is left alone and nothing is written over it', async () => {
+  const dataDir = path.join(tmp, 'locked');
+  fs.mkdirSync(path.join(dataDir, 'library.json'), { recursive: true }); /* reading a folder fails like a locked file */
+  const a = await launch(dataDir);
+  assert.ok(await a.page.locator('#notice').isVisible());
+  assert.match(await a.page.textContent('#noticeText'), /prompts are safe/);
+  await a.page.click('#addBtn');
+  await a.page.fill('#eName', 'X'); await a.page.fill('#eText', 'Y');
+  await a.page.click('#eSave');
+  await sleep(600);
+  assert.ok(fs.statSync(path.join(dataDir, 'library.json')).isDirectory());
+  assert.match(await a.page.textContent('#saved'), /Not saved/);
+  kill(a.app);
+});
+
+t('closing while saves fail asks first, and "keep open" keeps the window', async () => {
+  const a = await launch();
+  fs.rmSync(a.file); fs.mkdirSync(a.file); /* from now on every save fails */
+  await a.page.click('[data-star="starter-2"]');
+  await a.page.waitForFunction(() => /Not saved/.test(document.querySelector('#saved').textContent), null, { timeout: 8000 });
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await a.page.waitForSelector('#askOverlay.open', { timeout: 8000 });
+  assert.match(await a.page.textContent('#askTitle'), /aren’t saved/);
+  await a.page.click('#askNo');
+  await sleep(2500); /* longer than main's 2 s fallback: the window must still be open */
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  kill(a.app);
+});
+
+t('menu "Add a prompt" does not wipe a half-typed prompt', async () => {
+  const a = await launch();
+  await a.page.click('#addBtn');
+  await a.page.fill('#eName', 'Half typed');
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:menu', 'add'));
+  await sleep(200);
+  assert.equal(await a.page.inputValue('#eName'), 'Half typed');
   kill(a.app);
 });
 

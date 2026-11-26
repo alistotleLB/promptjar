@@ -6,7 +6,8 @@ const path = require('path');
 
 const COLORS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
 const ICONS = ['video', 'pen', 'people', 'chat', 'doc', 'star', 'bulb', 'code', 'heart', 'music'];
-const LIMITS = { jarName: 40, title: 120, text: 20000, jars: 60, prompts: 5000 };
+const LIMITS = { jarName: 40, title: 120, text: 20000 }; /* same as the maxlength of the page's fields; there is no cap on how many */
+const SNAPSHOT_DAYS = 14;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const str = (v, n) => (typeof v === 'string' ? v : '').slice(0, n);
@@ -42,7 +43,7 @@ function normalizeLibrary(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.app !== 'promptjar' || !Array.isArray(raw.jars) || !Array.isArray(raw.prompts)) return null;
   const ids = new Set();
   const jars = [];
-  for (const j of raw.jars.slice(0, LIMITS.jars)) {
+  for (const j of raw.jars) {
     if (!j || typeof j !== 'object') continue;
     const name = str(j.name, LIMITS.jarName).trim();
     if (!name) continue;
@@ -55,7 +56,7 @@ function normalizeLibrary(raw) {
   const jarIds = new Set(jars.map(j => j.id));
   const pids = new Set();
   const prompts = [];
-  for (const p of raw.prompts.slice(0, LIMITS.prompts)) {
+  for (const p of raw.prompts) {
     if (!p || typeof p !== 'object') continue;
     const title = str(p.title, LIMITS.title).trim();
     const text = str(p.text, LIMITS.text);
@@ -74,15 +75,37 @@ function normalizeLibrary(raw) {
   return { app: 'promptjar', version: 1, jars, prompts };
 }
 
+const BUSY = ['EPERM', 'EBUSY', 'EACCES'];
+/* sync tools (OneDrive) and antivirus can hold a file for a moment: retry a few times */
+async function retry(fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (i >= 5 || !BUSY.includes(e && e.code)) throw e; await new Promise(r => setTimeout(r, 100 * (i + 1))); }
+  }
+}
+
+/* write a temp file, flush it to disk, then rename it over the target, so a crash never leaves a half-written file */
 async function writeAtomic(file, data) {
   const tmp = file + '.tmp-' + process.pid + '-' + uid();
   try {
-    await fs.promises.writeFile(tmp, data, 'utf8');
-    for (let i = 0; ; i++) { /* sync tools and antivirus can hold the file for a moment */
-      try { await fs.promises.rename(tmp, file); break; }
-      catch (e) { if (i >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(e && e.code)) throw e; await new Promise(r => setTimeout(r, 100)); }
-    }
+    const fh = await fs.promises.open(tmp, 'w');
+    try { await fh.writeFile(data, 'utf8'); await fh.sync(); } finally { await fh.close(); }
+    await retry(() => fs.promises.rename(tmp, file));
   } catch (e) { await fs.promises.unlink(tmp).catch(() => {}); throw e; }
+}
+
+const stampNow = () => new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+const dayNow = () => new Date().toISOString().slice(0, 10);
+
+/* the first save of each day keeps yesterday's file in snapshots/, and only the newest SNAPSHOT_DAYS are kept */
+async function snapshotDaily(file) {
+  const dir = path.join(path.dirname(file), 'snapshots');
+  const target = path.join(dir, 'library-' + dayNow() + '.json');
+  if (fs.existsSync(target) || !fs.existsSync(file)) return;
+  await fs.promises.mkdir(dir, { recursive: true });
+  await retry(() => fs.promises.copyFile(file, target));
+  const old = (await fs.promises.readdir(dir)).filter(n => /^library-\d{4}-\d\d-\d\d\.json$/.test(n)).sort().slice(0, -SNAPSHOT_DAYS);
+  for (const n of old) await fs.promises.unlink(path.join(dir, n)).catch(() => {});
 }
 
 /* saves run one at a time, in the order they were asked for */
@@ -92,27 +115,40 @@ function saveLibrary(file, library) {
     const clean = normalizeLibrary(library);
     if (!clean) throw new Error('That is not a PromptJar library.');
     await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    await fs.promises.copyFile(file, file + '.bak').catch(e => { if (e.code !== 'ENOENT') throw e; });
+    /* safety copies are best effort: a locked .bak or snapshot must never stop the real save */
+    await snapshotDaily(file).catch(e => console.error('PromptJar: snapshot skipped', e && e.code));
+    await retry(() => fs.promises.copyFile(file, file + '.bak')).catch(e => { if (e.code !== 'ENOENT') console.error('PromptJar: .bak skipped', e.code); });
     await writeAtomic(file, JSON.stringify(clean, null, 2));
   });
   chain = run.catch(() => {});
   return run;
 }
+/* resolves once every save asked for so far has finished */
+const idle = () => chain;
 
+/* before a restore replaces everything: keep a dated copy of the current file; returns its name */
+async function keepCopy(file, label) {
+  const name = 'library.' + label + '-' + stampNow() + '.json';
+  await retry(() => fs.promises.copyFile(file, path.join(path.dirname(file), name)));
+  return name;
+}
+
+/* null = the file was read but isn't a usable library. Read errors (locked, offline OneDrive file) are thrown. */
 async function readLib(file) {
-  return normalizeLibrary(JSON.parse(await fs.promises.readFile(file, 'utf8')));
+  const text = await retry(() => fs.promises.readFile(file, 'utf8'));
+  try { return normalizeLibrary(JSON.parse(text)); } catch (e) { return null; }
 }
 
 async function loadLibrary(file) {
-  let lib = null;
+  let lib;
   try { lib = await readLib(file); }
   catch (e) {
-    if (e.code === 'ENOENT') { const d = defaultLibrary(); await saveLibrary(file, d); return { library: d, notice: null }; }
+    if (e.code !== 'ENOENT') throw e; /* the file is there but can't be read right now: never treat it as damaged */
+    const d = defaultLibrary(); await saveLibrary(file, d); return { library: d, notice: null };
   }
   if (lib) return { library: lib, notice: null };
-  /* the file exists but can't be used: keep it for rescue, then fall back */
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  await fs.promises.rename(file, path.join(path.dirname(file), 'library.corrupt-' + stamp + '.json')).catch(() => {});
+  /* the file was read but is damaged: copy it aside for rescue first (stop if that fails), then fall back */
+  await retry(() => fs.promises.copyFile(file, path.join(path.dirname(file), 'library.corrupt-' + stampNow() + '.json')));
   let bak = null;
   try { bak = await readLib(file + '.bak'); } catch (e) { /* no usable backup */ }
   if (bak) {
@@ -124,4 +160,4 @@ async function loadLibrary(file) {
   return { library: d, notice: 'Your prompts file couldn’t be read and there was no backup, so PromptJar started fresh. The damaged file was kept in the PromptJar folder.' };
 }
 
-module.exports = { COLORS, ICONS, LIMITS, defaultLibrary, normalizeLibrary, loadLibrary, saveLibrary, writeAtomic };
+module.exports = { COLORS, ICONS, LIMITS, defaultLibrary, normalizeLibrary, loadLibrary, saveLibrary, writeAtomic, idle, keepCopy };

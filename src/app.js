@@ -44,7 +44,7 @@ const promptById = id => lib.prompts.find(p => p.id === id);
 const recency = p => Math.max(p.lastUsed || 0, p.created || 0);
 
 /* ---------- saving ---------- */
-let saveTimer = null, saving = Promise.resolve(), saveFailed = false;
+let saveTimer = null, retryTimer = null, saving = Promise.resolve(), saveFailed = false, lastError = '', readOnly = false;
 function setSaved(ok, msg) {
   const el = $('#saved');
   el.classList.toggle('error', !ok);
@@ -56,14 +56,37 @@ function persist() {
 }
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
+  clearTimeout(retryTimer); retryTimer = null;
   const snapshot = JSON.parse(JSON.stringify(lib));
+  const fail = msg => {
+    if (!saveFailed) toast('Couldn’t save. ' + msg, true); /* tell once, not on every retry */
+    saveFailed = true; lastError = msg; setSaved(false, msg);
+    if (!readOnly) retryTimer = setTimeout(() => { if (saveFailed && !saveTimer) saveNow(); }, 5000); /* keep trying in the background */
+  };
   saving = saving.then(() => api.save(snapshot)).then(r => {
-    if (r && r.ok) { if (saveFailed) toast('Saved'); saveFailed = false; setSaved(true); }
-    else { saveFailed = true; setSaved(false, (r && r.error) || 'unknown error'); toast('Couldn’t save. ' + ((r && r.error) || ''), true); }
-  }, e => { saveFailed = true; setSaved(false, String(e)); });
+    if (r && r.ok) { if (saveFailed) toast('Saved'); saveFailed = false; lastError = ''; setSaved(true); }
+    else fail((r && r.error) || 'unknown error');
+  }, e => fail(String(e)));
   return saving;
 }
-api.onFlush(async () => { if (saveTimer) saveNow(); try { await saving; } finally { api.closeOk(); } });
+/* leaving the window: don't wait for the 250 ms delay */
+window.addEventListener('blur', () => { if (saveTimer) saveNow(); });
+
+let flushing = false;
+api.onFlush(async mode => {
+  if (saveTimer) saveNow();
+  await saving;
+  if (mode !== 'close' || flushing) return;
+  flushing = true;
+  try {
+    if (saveFailed && !readOnly) { saveNow(); await saving; } /* one more try before giving up */
+    if (saveFailed && !readOnly) {
+      const close = await ask('Your latest changes aren’t saved', 'PromptJar couldn’t save them (' + lastError + '). If you close now, they’re lost. Keep PromptJar open to try again, or use Back up to save a copy somewhere else.', 'Close anyway', true, 'Keep PromptJar open');
+      if (!close) { api.closeCancel(); return; }
+    }
+    api.closeOk();
+  } finally { flushing = false; }
+});
 
 /* ---------- sidebar ---------- */
 function renderSide() {
@@ -175,19 +198,22 @@ function closeOverlays() {
 }
 
 let askResolve = null;
-function ask(title, detail, yesLabel, danger) {
+function ask(title, detail, yesLabel, danger, noLabel) {
+  if (askResolve) { const r = askResolve; askResolve = null; r(false); } /* a newer question replaces an unanswered one */
   $('#askTitle').textContent = title;
   $('#askDetail').textContent = detail;
   $('#askYes').textContent = yesLabel || 'OK';
+  $('#askNo').textContent = noLabel || 'Cancel';
+  $('#askNo').hidden = noLabel === false;
   $('#askYes').className = 'btn ' + (danger ? 'btn-danger' : 'btn-orange');
-  openOverlay('#askOverlay', '#askNo');
+  openOverlay('#askOverlay', noLabel === false ? '#askYes' : '#askNo');
   return new Promise(res => { askResolve = res; });
 }
 $('#askYes').addEventListener('click', () => { const r = askResolve; askResolve = null; closeOverlays(); if (r) r(true); });
 $('#askNo').addEventListener('click', () => closeOverlays());
 
 /* view + fill blanks */
-function blankValues() { const v = {}; $$('[data-blank]').forEach(i => { if (i.value.trim()) v[i.dataset.blank] = i.value.trim(); }); return v; }
+function blankValues() { const v = Object.create(null); $$('[data-blank]').forEach(i => { if (i.value.trim()) v[i.dataset.blank] = i.value.trim(); }); return v; }
 function updatePreview() {
   const v = blankValues();
   $('#vText').innerHTML = splitBlanks(current.text).map((part, i) => i % 2 ? (v[part] ? `<strong>${esc(v[part])}</strong>` : `<span class="blank">${esc(part)}</span>`) : esc(part)).join('');
@@ -295,12 +321,17 @@ async function backup() {
 async function restore() {
   const r = await api.importBackup();
   if (r.canceled) return;
-  if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK'); return; }
+  if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK', false, false); return; }
   const n = r.library.prompts.length, m = lib.prompts.length;
-  const yes = await ask('Replace your prompts?', `Your ${m} prompt${m === 1 ? '' : 's'} will be replaced by the ${n} in “${r.name}”. Your current prompts are kept as library.json.bak in the PromptJar folder.`, 'Replace prompts', true);
+  const yes = await ask('Replace your prompts?', `Your ${m} prompt${m === 1 ? '' : 's'} will be replaced by the ${n} in “${r.name}”. A copy of your current prompts is kept in the PromptJar folder first.`, 'Replace prompts', true);
   if (!yes) return;
+  if (saveTimer) saveNow();
+  await saving;
+  const kept = await api.keepCopy();
+  if (!kept.ok) { await ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); return; }
   lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null;
-  render(); await saveNow(); toast('Restored ' + n + ' prompt' + (n === 1 ? '' : 's'));
+  render(); await saveNow();
+  toast(`Restored ${n} prompt${n === 1 ? '' : 's'}. Your old ones are in ${kept.name}`);
 }
 
 /* ---------- events ---------- */
@@ -352,7 +383,10 @@ document.addEventListener('keydown', e => {
   }
 });
 api.onMenu(cmd => {
-  if (document.querySelector('.overlay.open') && cmd !== 'backup') closeOverlays();
+  const open = document.querySelector('.overlay.open');
+  /* never throw away a half-typed prompt or jar, or interrupt a question */
+  if (open && ['editOverlay', 'jarOverlay', 'askOverlay'].includes(open.id) && cmd !== 'backup') return;
+  if (open && cmd !== 'backup') closeOverlays();
   if (cmd === 'add') openEdit(null);
   else if (cmd === 'backup') backup();
   else if (cmd === 'restore') restore();
@@ -362,7 +396,8 @@ api.onMenu(cmd => {
 (async function start() {
   try {
     const r = await api.load();
-    lib = r.library;
+    if (r.library) lib = r.library;
+    else { readOnly = true; lib = { app: 'promptjar', version: 1, jars: [{ id: 'none', name: 'Your prompts', color: 'peach', icon: 'star' }], prompts: [] }; $('#noticeOk').hidden = true; }
     if (r.notice) { $('#noticeText').textContent = r.notice; $('#notice').hidden = false; }
   } catch (e) {
     $('#noticeText').textContent = 'PromptJar couldn’t load your prompts (' + e + ').'; $('#notice').hidden = false;

@@ -97,3 +97,41 @@ test('normalize fixes unknown colors and icons', () => {
   assert.ok(store.COLORS.includes(n.jars[0].color));
   assert.ok(store.ICONS.includes(n.jars[0].icon));
 });
+
+test('a file that exists but cannot be read is never treated as damaged', async () => {
+  const f = tmpFile();
+  fs.mkdirSync(f); /* reading a folder fails with an error other than "missing" */
+  await assert.rejects(store.loadLibrary(f));
+  assert.ok(fs.statSync(f).isDirectory());
+  assert.equal(fs.readdirSync(path.dirname(f)).filter(n => n.startsWith('library.corrupt-')).length, 0);
+});
+
+test('the first save of the day keeps a dated snapshot', async () => {
+  const f = tmpFile();
+  const a = store.defaultLibrary(); a.prompts[0].title = 'Yesterday';
+  await store.saveLibrary(f, a);
+  await store.saveLibrary(f, store.defaultLibrary());
+  const snaps = fs.readdirSync(path.join(path.dirname(f), 'snapshots'));
+  assert.equal(snaps.length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(f), 'snapshots', snaps[0]), 'utf8')).prompts[0].title, 'Yesterday');
+});
+
+test('keepCopy makes a dated copy that later saves never touch', async () => {
+  const f = tmpFile();
+  const a = store.defaultLibrary(); a.prompts[0].title = 'Before restore';
+  await store.saveLibrary(f, a);
+  const name = await store.keepCopy(f, 'before-restore');
+  await store.saveLibrary(f, store.defaultLibrary());
+  await store.saveLibrary(f, store.defaultLibrary());
+  assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(f), name), 'utf8')).prompts[0].title, 'Before restore');
+});
+
+test('no cap on how many jars or prompts are kept', () => {
+  const lib = store.defaultLibrary();
+  for (let i = 0; i < 80; i++) lib.jars.push({ id: 'j' + i, name: 'Jar ' + i, color: 'mint', icon: 'pen' });
+  for (let i = 0; i < 6000; i++) lib.prompts.push({ id: 'p' + i, jarId: 'j79', title: 'P' + i, text: 'x' });
+  const n = store.normalizeLibrary(lib);
+  assert.equal(n.jars.length, 85);
+  assert.equal(n.prompts.length, 6011);
+  assert.equal(n.prompts[n.prompts.length - 1].jarId, 'j79');
+});

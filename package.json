@@ -27,7 +27,7 @@
     "appId": "app.promptjar.desktop",
     "productName": "PromptJar",
     "directories": { "output": "release", "buildResources": "build" },
-    "files": ["electron/**/*", "src/**/*", "package.json"],
+    "files": ["electron/**/*", "src/**/*", "build/icon.png", "package.json"],
     "win": { "icon": "build/icon.png", "target": ["nsis", "portable"] },
     "nsis": {
       "oneClick": false,
