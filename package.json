@@ -1,0 +1,43 @@
+{
+  "name": "promptjar",
+  "version": "0.1.0",
+  "description": "PromptJar: a playful library for your AI prompts, kept in colored jars and copied in one click",
+  "main": "electron/main.cjs",
+  "private": true,
+  "license": "MIT",
+  "author": "alistotleLB",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.cjs\"",
+    "test:desktop": "node test/desktop.cjs",
+    "icon": "electron scripts/make-icon.cjs",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@fontsource/bricolage-grotesque": "^5.2.8",
+    "@fontsource/figtree": "^5.2.8",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.1"
+  },
+  "build": {
+    "appId": "app.promptjar.desktop",
+    "productName": "PromptJar",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["electron/**/*", "src/**/*", "package.json"],
+    "win": { "icon": "build/icon.png", "target": ["nsis", "portable"] },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "PromptJar-Setup-${version}.exe"
+    },
+    "portable": { "artifactName": "PromptJar-${version}-portable.exe" },
+    "publish": [{ "provider": "github", "owner": "alistotleLB", "repo": "promptjar" }]
+  }
+}

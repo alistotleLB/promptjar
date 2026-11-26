@@ -1,0 +1,99 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const store = require('../electron/store.cjs');
+
+const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pj-store-')), 'library.json');
+
+test('missing file: starter library is returned and written', async () => {
+  const f = tmpFile();
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.app, 'promptjar');
+  assert.equal(library.jars.length, 5);
+  assert.ok(library.prompts.length >= 10);
+  assert.equal(notice, null);
+  assert.ok(fs.existsSync(f));
+});
+
+test('save then load round-trips', async () => {
+  const f = tmpFile();
+  const lib = store.defaultLibrary();
+  lib.prompts[0].title = 'Changed title';
+  await store.saveLibrary(f, lib);
+  const { library } = await store.loadLibrary(f);
+  assert.equal(library.prompts[0].title, 'Changed title');
+});
+
+test('save keeps the previous file as .bak', async () => {
+  const f = tmpFile();
+  const a = store.defaultLibrary(); a.prompts[0].title = 'First';
+  const b = store.defaultLibrary(); b.prompts[0].title = 'Second';
+  await store.saveLibrary(f, a);
+  await store.saveLibrary(f, b);
+  assert.equal(JSON.parse(fs.readFileSync(f + '.bak', 'utf8')).prompts[0].title, 'First');
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).prompts[0].title, 'Second');
+});
+
+test('saves in quick succession all land, last one wins, no temp files left', async () => {
+  const f = tmpFile();
+  const libs = [1, 2, 3, 4, 5].map(n => { const l = store.defaultLibrary(); l.prompts[0].title = 'v' + n; return l; });
+  await Promise.all(libs.map(l => store.saveLibrary(f, l)));
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).prompts[0].title, 'v5');
+  assert.deepEqual(fs.readdirSync(path.dirname(f)).filter(n => n.includes('.tmp')), []);
+});
+
+test('corrupt file: set aside, .bak loaded, notice given', async () => {
+  const f = tmpFile();
+  const good = store.defaultLibrary(); good.prompts[0].title = 'From backup';
+  fs.writeFileSync(f + '.bak', JSON.stringify(good));
+  fs.writeFileSync(f, '{ this is not json');
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.prompts[0].title, 'From backup');
+  assert.match(notice, /backup/i);
+  const aside = fs.readdirSync(path.dirname(f)).filter(n => n.startsWith('library.corrupt-'));
+  assert.equal(aside.length, 1);
+  assert.equal(fs.readFileSync(path.join(path.dirname(f), aside[0]), 'utf8'), '{ this is not json');
+});
+
+test('corrupt file and no backup: starter library, notice given, bad file kept', async () => {
+  const f = tmpFile();
+  fs.writeFileSync(f, '[]');
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.jars.length, 5);
+  assert.ok(notice);
+  assert.equal(fs.readdirSync(path.dirname(f)).filter(n => n.startsWith('library.corrupt-')).length, 1);
+});
+
+test('normalize rejects things that are not a PromptJar library', () => {
+  assert.equal(store.normalizeLibrary({}), null);
+  assert.equal(store.normalizeLibrary([]), null);
+  assert.equal(store.normalizeLibrary(null), null);
+  assert.equal(store.normalizeLibrary({ app: 'other', jars: [], prompts: [] }), null);
+});
+
+test('normalize drops broken prompts and rehomes orphans', () => {
+  const lib = store.defaultLibrary();
+  lib.prompts.push({ id: 'x1', jarId: lib.jars[0].id, title: '', text: 'no title' });
+  lib.prompts.push({ id: 'x2', jarId: 'gone', title: 'Orphan', text: 'hello' });
+  lib.prompts.push('nonsense');
+  const n = store.normalizeLibrary(lib);
+  assert.equal(n.prompts.find(p => p.id === 'x1'), undefined);
+  assert.equal(n.prompts.find(p => p.id === 'x2').jarId, n.jars[0].id);
+  assert.ok(n.prompts.every(p => typeof p === 'object'));
+});
+
+test('normalize keeps a library with no jars usable', () => {
+  const n = store.normalizeLibrary({ app: 'promptjar', version: 1, jars: [], prompts: [{ id: 'a', jarId: 'z', title: 'T', text: 'x' }] });
+  assert.equal(n.jars.length, 1);
+  assert.equal(n.prompts[0].jarId, n.jars[0].id);
+});
+
+test('normalize fixes unknown colors and icons', () => {
+  const lib = store.defaultLibrary();
+  lib.jars[0].color = 'neon'; lib.jars[0].icon = '<script>';
+  const n = store.normalizeLibrary(lib);
+  assert.ok(store.COLORS.includes(n.jars[0].color));
+  assert.ok(store.ICONS.includes(n.jars[0].icon));
+});
