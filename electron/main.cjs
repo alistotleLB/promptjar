@@ -1,6 +1,7 @@
 /* PromptJar desktop shell. The page (src/index.html) is sandboxed with no network; it reaches the disk only through
  * preload.cjs, and every request is checked here. Shell pattern taken from ShotRef. */
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard } = require('electron');
+const quiet = require('./quiet.cjs'); /* test runs only: windows never come in front or take focus (see quiet.cjs) */
 const fs = require('fs');
 const path = require('path');
 const store = require('./store.cjs');
@@ -206,11 +207,11 @@ function hardenSession(ses) {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 900, minHeight: 600, backgroundColor: '#FFF6EE', icon: ICON, title: 'PromptJar', show: false,
+    width: 1280, height: 820, minWidth: 900, minHeight: 600, backgroundColor: '#FFF6EE', icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   const wc = win.webContents;
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => quiet.show(win));
   wc.on('will-navigate', e => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('context-menu', (e, p) => {
@@ -240,7 +241,7 @@ function createWindow() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); quiet.focus(win); } });
   app.whenReady().then(() => {
     app.setAppUserModelId('app.promptjar.desktop');
     loadSettings(); hardenSession(session.defaultSession);

@@ -32,7 +32,7 @@ let n = 0;
 async function launch(dataDir, env) {
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
   await ghReady;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
   apps.push(app);
   const page = await app.firstWindow();
   const errors = [];
@@ -716,6 +716,14 @@ t('an older library file (0.2.0, no websites) opens with the starter website jar
   assert.equal(await b.page.locator('.card').count(), 11);
   assert.deepEqual(b.errors, []);
   kill(b.app);
+});
+
+t('test runs stay quiet: the window is shown but see-through, unfocusable and never focused', async () => {
+  const a = await launch();
+  const w = await a.app.evaluate(({ BrowserWindow }) => ({ focused: !!BrowserWindow.getFocusedWindow(),
+    all: BrowserWindow.getAllWindows().map(x => [x.isVisible(), x.getOpacity(), x.isFocusable(), x.isFocused()]) }));
+  assert.ok(w.all.length >= 1 && !w.focused && w.all.every(x => x[0] && x[1] === 0 && !x[2] && !x[3]), JSON.stringify(w));
+  kill(a.app);
 });
 
 (async () => {

@@ -76,6 +76,7 @@ Icon:    `npm run icon` -> build/icon.png
 ## Machine and tool quirks  (add the moment a trap is found)
 - npm skips Electron's download -> `node node_modules/electron/install.js` (same as ShotRef).
 - `node --test test/` fails on Windows -> use the glob `node --test "test/*.test.cjs"`.
+- Desktop test windows used to jump in front of Ali's work -> since 2026-11-28 `test/desktop.cjs` sets `PROMPTJAR_TEST_QUIET=1` (`electron/quiet.cjs`, ignored when packaged; same recipe as ShotRef): the window is shown at its real place but see-through, click-through, unfocusable and never focused. Route any new show()/focus() through `quiet`.
 - Rust and the MSVC C++ build tools are NOT installed on this PC (relevant only if Tauri is ever revisited).
 - Desktop tests use the real OS clipboard; the copy test restores Ali's clipboard afterwards.
 - Electron 45: `clipboard.readText()` in main returns a promise -> `await` it (found 2026-11-28, broke smart Add until fixed).
