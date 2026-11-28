@@ -176,3 +176,32 @@ test('gits: an empty git jar list gets one jar so gits always have a home', () =
   const lib = store.defaultLibrary(); lib.repoJars = [];
   assert.equal(store.normalizeLibrary(lib).repoJars.length, 1);
 });
+
+test('websites: an old file without websites gets the starter website jars, the rest untouched', () => {
+  const old = store.defaultLibrary(); delete old.siteJars; delete old.sites;
+  old.repos = [{ id: 'r1', owner: 'openai', repo: 'whisper', title: 'whisper', jarId: 'g-ai' }];
+  const lib = store.normalizeLibrary(old);
+  assert.deepEqual(lib.siteJars.map(j => j.name), ['Tools', 'Inspiration', 'Learning']);
+  assert.deepEqual(lib.sites, []);
+  assert.equal(lib.prompts.length, old.prompts.length);
+  assert.equal(lib.repos.length, 1);
+});
+
+test('websites: bad entries dropped, bad picture names blanked, missing title uses the domain', () => {
+  const lib = store.defaultLibrary();
+  lib.sites = [
+    { id: 's1', url: 'https://www.example.com/a', title: '', jarId: 'nope', icon: '../x.png', image: 'abc123def.jpg', needsInfo: true },
+    { id: 's2', url: 'javascript:alert(1)', title: 'Bad' },
+    { id: 's3', url: 'ftp://x.com', title: 'Bad' },
+    null,
+  ];
+  const out = store.normalizeLibrary(lib);
+  assert.equal(out.sites.length, 1);
+  const s = out.sites[0];
+  assert.equal(s.title, 'example.com');
+  assert.equal(s.jarId, out.siteJars[0].id);
+  assert.equal(s.icon, '');
+  assert.equal(s.image, 'abc123def.jpg');
+  assert.equal(s.needsInfo, true);
+  assert.equal(s.fav, false);
+});

@@ -4,6 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const { validName } = require('../src/repolink.js');
+const { normalizeSiteUrl, siteDomain } = require('../src/sitelink.js');
+const IMAGE_NAME = /^[a-z0-9]{6,40}\.(png|jpg)$/;
 
 const COLORS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
 const ICONS = ['video', 'pen', 'people', 'chat', 'doc', 'star', 'bulb', 'code', 'heart', 'music'];
@@ -36,7 +38,7 @@ function defaultLibrary() {
     ['video', false, 'Video title ideas', 'Give me 10 title options for a video about {subject}. Keep them under 60 characters and avoid clickbait.'],
   ];
   const prompts = starters.map(([jarId, fav, title, text], i) => ({ id: 'starter-' + (i + 1), jarId, title, text, fav, lastUsed: 0, created: now - i * 1000 }));
-  return { app: 'promptjar', version: 1, jars, prompts, repoJars: defaultRepoJars(), repos: [] };
+  return { app: 'promptjar', version: 1, jars, prompts, repoJars: defaultRepoJars(), repos: [], siteJars: defaultSiteJars(), sites: [] };
 }
 
 /* the Gits section's own jars; they start empty */
@@ -46,6 +48,45 @@ function defaultRepoJars() {
     { id: 'g-video', name: 'Video', color: 'peach', icon: 'video' },
     { id: 'g-apps', name: 'Apps and code', color: 'sky', icon: 'code' },
   ];
+}
+
+/* the Websites section's own jars; they start empty */
+function defaultSiteJars() {
+  return [
+    { id: 's-tools', name: 'Tools', color: 'sky', icon: 'code' },
+    { id: 's-inspo', name: 'Inspiration', color: 'pink', icon: 'heart' },
+    { id: 's-learn', name: 'Learning', color: 'butter', icon: 'bulb' },
+  ];
+}
+
+/* a saved website is kept as long as its link is a valid http(s) link; a missing title falls back to the domain.
+ * icon and image are file names inside site-images (never paths) */
+function cleanSites(list, jars) {
+  const jarIds = new Set(jars.map(j => j.id));
+  const ids = new Set();
+  const sites = [];
+  for (const s of list) {
+    if (!s || typeof s !== 'object') continue;
+    const url = normalizeSiteUrl(s.url);
+    if (!url) continue;
+    let id = str(s.id, 60) || uid();
+    if (ids.has(id)) id = uid();
+    ids.add(id);
+    sites.push({
+      id, url,
+      title: str(s.title, LIMITS.title).trim() || siteDomain(url).slice(0, LIMITS.title),
+      description: str(s.description, LIMITS.description).trim(),
+      note: str(s.note, LIMITS.note).trim(),
+      jarId: jarIds.has(s.jarId) ? s.jarId : jars[0].id,
+      icon: IMAGE_NAME.test(s.icon) ? s.icon : '',
+      image: IMAGE_NAME.test(s.image) ? s.image : '',
+      fav: s.fav === true,
+      lastUsed: Number.isFinite(s.lastUsed) ? s.lastUsed : 0,
+      created: Number.isFinite(s.created) ? s.created : 0,
+      needsInfo: s.needsInfo === true,
+    });
+  }
+  return sites;
 }
 
 function cleanJars(list, fallbackName) {
@@ -118,7 +159,10 @@ function normalizeLibrary(raw) {
   /* files from before the Gits section have no repoJars: give them the starter git jars */
   const repoJars = Array.isArray(raw.repoJars) ? cleanJars(raw.repoJars, 'My gits') : defaultRepoJars();
   const repos = cleanRepos(Array.isArray(raw.repos) ? raw.repos : [], repoJars);
-  return { app: 'promptjar', version: 1, jars, prompts, repoJars, repos };
+  /* files from before the Websites section have no siteJars: give them the starter website jars */
+  const siteJars = Array.isArray(raw.siteJars) ? cleanJars(raw.siteJars, 'My websites') : defaultSiteJars();
+  const sites = cleanSites(Array.isArray(raw.sites) ? raw.sites : [], siteJars);
+  return { app: 'promptjar', version: 1, jars, prompts, repoJars, repos, siteJars, sites };
 }
 
 const BUSY = ['EPERM', 'EBUSY', 'EACCES'];
@@ -206,4 +250,4 @@ async function loadLibrary(file) {
   return { library: d, notice: 'Your prompts file couldn’t be read and there was no backup, so PromptJar started fresh. The damaged file was kept in the PromptJar folder.' };
 }
 
-module.exports = { COLORS, ICONS, LIMITS, defaultLibrary, normalizeLibrary, loadLibrary, saveLibrary, writeAtomic, idle, keepCopy };
+module.exports = { COLORS, ICONS, LIMITS, IMAGE_NAME, defaultLibrary, normalizeLibrary, loadLibrary, saveLibrary, writeAtomic, idle, keepCopy };
