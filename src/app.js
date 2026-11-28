@@ -766,7 +766,7 @@ async function loadImportFolders() {
   const jarOpts = lib.siteJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
   $('#iList').innerHTML = folders.length ? folders.map((f, i) => {
     const same = lib.siteJars.find(j => j.name.toLowerCase() === f.name.toLowerCase());
-    return `<div class="import-row" style="--depth:${Math.min(f.depth, 6)}">
+    return `<div class="import-row d${Math.min(f.depth, 6)}">
       <label class="import-tick"><input type="checkbox" data-ifold="${i}"><span class="import-name" title="${esc(f.path)}">${esc(f.name)}</span><span class="count">${plural(f.links.length, 'link')}</span></label>
       <select data-idest="${i}" aria-label="Jar for ${esc(f.path)}">${same ? '' : `<option value="new">New jar “${esc(f.name)}”</option>`}${jarOpts}</select>
     </div>`;

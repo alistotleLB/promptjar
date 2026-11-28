@@ -241,7 +241,7 @@ body.loading .app{visibility:hidden}
 .modal.wide{width:min(760px,100%)}
 .import-list{display:grid;gap:4px;max-height:46vh;overflow:auto;background:var(--white);border:2px solid var(--line);border-radius:var(--r-md);padding:8px}
 .import-list:empty{display:none}
-.import-row{display:flex;align-items:center;gap:10px;padding:4px 6px 4px calc(6px + var(--depth,0) * 22px);border-radius:10px}
+.import-row{display:flex;align-items:center;gap:10px;padding:4px 6px;border-radius:10px}
 .import-row:hover{background:var(--cream)}
 .import-tick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;font-weight:600;cursor:pointer}
 .import-tick input{width:18px;height:18px;flex:none;accent-color:var(--btn-orange)}
@@ -250,3 +250,4 @@ body.loading .app{visibility:hidden}
 .import-row select{width:auto;max-width:240px;padding:6px 10px;font-size:14px;border:2px solid var(--line);border-radius:10px;background:var(--white)}
 .import-sum{margin:0 0 16px;font-weight:600;color:var(--muted)}
 .import-none{font-size:15px!important}
+.import-row.d1{padding-left:28px}.import-row.d2{padding-left:50px}.import-row.d3{padding-left:72px}.import-row.d4{padding-left:94px}.import-row.d5,.import-row.d6{padding-left:116px}

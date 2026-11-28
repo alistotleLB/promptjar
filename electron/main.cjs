@@ -132,8 +132,8 @@ ipcMain.handle('pj:site-info', async (e, text) => {
     return { ok: true, url, info: { title: i.title, description: i.description, icon, image, empty: !!i.empty } };
   } catch (err) { console.error('PromptJar: site lookup', err); return { ok: false, error: 'Couldn’t look that site up. You can type the title yourself.', url }; }
 });
-ipcMain.handle('pj:clipboard-link', () => {
-  const t = clipboard.readText().trim();
+ipcMain.handle('pj:clipboard-link', async () => {
+  const t = String(await clipboard.readText() || '').trim(); /* Electron 45: readText may return a promise */
   if (!t || t.length > 2000 || /\s/.test(t) || !/^(https?:\/\/|www\.)/i.test(t)) return null;
   return sitelink.normalizeSiteUrl(t);
 });

@@ -29,10 +29,10 @@ const gh = require('http').createServer((req, res) => {
 const ghReady = new Promise(r => gh.listen(0, '127.0.0.1', r));
 
 let n = 0;
-async function launch(dataDir) {
+async function launch(dataDir, env) {
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
   await ghReady;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
   apps.push(app);
   const page = await app.firstWindow();
   const errors = [];
@@ -428,14 +428,304 @@ t('gits: deleting a git jar moves its gits; deleting a git asks first', async ()
   kill(a.app);
 });
 
+/* ---------- websites ---------- */
+/* a real PNG of any size, so the app's picture shrinking is exercised for real */
+function makePng(w, h, [r, g, b]) {
+  const zlib = require('zlib');
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = buf => { let c = 0xFFFFFFFF; for (const x of buf) c = crcTable[(c ^ x) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const row = Buffer.alloc(1 + w * 3); for (let x = 0; x < w; x++) { row[1 + x * 3] = r; row[2 + x * 3] = g; row[3 + x * 3] = b; }
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const SITE_FILES = {
+  '/page': ['text/html; charset=utf-8', '<html><head><title>Plain</title><meta property="og:title" content="Cozy Fonts"><meta property="og:description" content="Free fonts for video titles"><meta property="og:image" content="/pic.png"><link rel="icon" sizes="128x128" href="/icon.png"></head><body></body></html>'],
+  '/learn': ['text/html', '<html><head><title>Learn &amp; grow</title><meta name="description" content="Lessons"></head></html>'],
+  '/bare': ['text/html', '<html><body>nothing</body></html>'],
+  '/pic.png': ['image/png', makePng(600, 300, [242, 104, 60])],
+  '/icon.png': ['image/png', makePng(128, 128, [31, 34, 48])],
+};
+const site = require('http').createServer((req, res) => {
+  const f = SITE_FILES[req.url.split('?')[0]];
+  res.writeHead(f ? 200 : 404, { 'content-type': f ? f[0] : 'text/plain' }); res.end(f ? f[1] : 'nope');
+});
+const siteReady = new Promise(r => site.listen(0, '127.0.0.1', r));
+const S = p => 'http://127.0.0.1:' + site.address().port + p;
+
+/* a fake %LOCALAPPDATA% with one Chrome profile */
+async function fakeBookmarks() {
+  await siteReady;
+  const dir = path.join(tmp, 'appdata' + (++n));
+  const prof = path.join(dir, 'Google', 'Chrome', 'User Data', 'Default');
+  fs.mkdirSync(prof, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'Google', 'Chrome', 'User Data', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Ali' } } } }));
+  const u = (name, url) => ({ type: 'url', name, url });
+  fs.writeFileSync(path.join(prof, 'Bookmarks'), JSON.stringify({ roots: {
+    bookmark_bar: { type: 'folder', name: 'Bookmarks bar', children: [u('My fonts', S('/page')), { type: 'folder', name: 'Study', children: [u('', S('/learn')), u('Script', 'javascript:void 0')] }] },
+    other: { type: 'folder', name: 'Other bookmarks', children: [u('Bare', S('/bare'))] },
+  } }));
+  return dir;
+}
+async function withClipboard(a, text, fn) {
+  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText());
+  try { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), text); await fn(); }
+  finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
+}
+const imgLoaded = (page, sel) => page.waitForFunction(s => { const i = document.querySelector(s); return i && i.complete && i.naturalWidth > 0; }, sel);
+
+t('add menu: one button, keys 1/2/3, Esc closes, Ctrl+N opens it', async () => {
+  const a = await launch();
+  await withClipboard(a, 'just some words', async () => {
+    assert.equal((await a.page.textContent('#addBtn')).trim(), 'Add');
+    await a.page.click('#addBtn');
+    assert.ok(await a.page.locator('#addMenu').isVisible());
+    assert.equal(await a.page.evaluate(() => document.activeElement.dataset.add), 'prompt');
+    await a.page.keyboard.press('Escape');
+    assert.ok(!(await a.page.locator('#addMenu').isVisible()));
+    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addBtn');
+    await a.page.keyboard.press('Control+n');
+    await a.page.waitForSelector('#addMenu:not([hidden])');
+    await a.page.keyboard.press('3');
+    await a.page.waitForSelector('#siteEditOverlay.open');
+    assert.equal(await a.page.getAttribute('[data-section="sites"]', 'aria-pressed'), 'true');
+    await a.page.keyboard.press('Escape');
+    await a.page.click('#addBtn');
+    assert.equal(await a.page.evaluate(() => document.activeElement.dataset.add), 'site', 'focus starts on the section on screen');
+    await a.page.keyboard.press('2');
+    await a.page.waitForSelector('#gitEditOverlay.open');
+  });
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('smart add: a copied link is offered on top; 1 still adds a prompt; a GitHub link goes to Git', async () => {
+  const a = await launch();
+  await siteReady;
+  await withClipboard(a, S('/page?utm_source=mail'), async () => {
+    await a.page.click('#addBtn');
+    await a.page.waitForSelector('#addCopied:not([hidden])');
+    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addCopied');
+    assert.match(await a.page.textContent('#addCopiedText'), /127\.0\.0\.1 · Website/);
+    await a.page.keyboard.press('1');
+    await a.page.waitForSelector('#editOverlay.open');
+    await a.page.keyboard.press('Escape');
+    await a.page.click('#addBtn');
+    await a.page.waitForFunction(() => document.activeElement.id === 'addCopied');
+    await a.page.keyboard.press('Enter');
+    await a.page.waitForSelector('#siteEditOverlay.open');
+    assert.equal(await a.page.inputValue('#sUrl'), S('/page'), 'tracking bits removed');
+    await a.page.waitForFunction(() => document.querySelector('#sTitle').value === 'Cozy Fonts');
+  });
+  await a.page.keyboard.press('Escape');
+  await withClipboard(a, 'https://github.com/openai/whisper', async () => {
+    await a.page.click('#addBtn');
+    await a.page.waitForSelector('#addCopied:not([hidden])');
+    assert.match(await a.page.textContent('#addCopiedText'), /github\.com · Git/);
+    await a.page.click('#addCopied');
+    await a.page.waitForSelector('#gitEditOverlay.open');
+    assert.equal(await a.page.inputValue('#gUrl'), 'https://github.com/openai/whisper');
+    await a.page.waitForFunction(() => document.querySelector('#gTitle').value === 'whisper');
+  });
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('websites: paste a link, title/description/pictures fill in, save, still there after restart', async () => {
+  const a = await launch();
+  await siteReady;
+  await a.page.click('[data-section="sites"]');
+  assert.equal(await a.page.textContent('#title'), 'All websites');
+  assert.equal(await a.page.locator('#jars .jar-row').count(), 3);
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/page'));
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#sLookup').textContent));
+  assert.equal(await a.page.inputValue('#sTitle'), 'Cozy Fonts');
+  assert.equal(await a.page.inputValue('#sDesc'), 'Free fonts for video titles');
+  await imgLoaded(a.page, '#sPic img');
+  await imgLoaded(a.page, '#sIcon img');
+  await a.page.fill('#sNote', 'For thumbnails');
+  await a.page.selectOption('#sJar', { label: 'Inspiration' });
+  await a.page.click('#sSave');
+  await waitSaved(a.file, l => l.sites.length === 1);
+  const s = readLib(a.file).sites[0];
+  assert.deepEqual([s.url, s.title, s.note, s.jarId], [S('/page'), 'Cozy Fonts', 'For thumbnails', 's-inspo']);
+  assert.match(s.icon, /^[a-z0-9]+\.png$/); assert.match(s.image, /^[a-z0-9]+\.jpg$/);
+  const imgDir = path.join(a.dataDir, 'site-images');
+  assert.ok(fs.existsSync(path.join(imgDir, s.icon)) && fs.existsSync(path.join(imgDir, s.image)));
+  assert.ok(fs.statSync(path.join(imgDir, s.image)).size < 60000, 'preview is shrunk');
+  assert.equal(readLib(a.file).prompts.length, 11, 'prompts untouched');
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+  const b = await launch(a.dataDir);
+  await b.page.click('[data-section="sites"]');
+  assert.equal(await b.page.locator('.site-card').count(), 1);
+  await imgLoaded(b.page, '.site-card .site-pic img');
+  await imgLoaded(b.page, '.site-card img.site-icon');
+  await b.page.click('[data-sopen]');
+  assert.equal(await b.page.textContent('#svNote'), 'For thumbnails');
+  await imgLoaded(b.page, '#svPic img');
+  assert.deepEqual(b.errors, []);
+  kill(b.app);
+});
+
+t('websites: a page without details gets the site name; the same site twice is refused; a GitHub link is offered to Git', async () => {
+  const a = await launch();
+  await siteReady;
+  await a.page.click('[data-section="sites"]');
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/bare'));
+  await a.page.waitForFunction(() => /didn’t share its details/.test(document.querySelector('#sLookup').textContent));
+  assert.equal(await a.page.inputValue('#sTitle'), '127.0.0.1');
+  await a.page.click('#sSave');
+  await waitSaved(a.file, l => l.sites.length === 1);
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/bare/').replace('http://', 'https://'));
+  await a.page.waitForSelector('#sDup:not([hidden])');
+  await a.page.click('#sSave');
+  await sleep(300);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.sites.length), 1);
+  await a.page.fill('#sUrl', 'https://github.com/openai/whisper');
+  await a.page.waitForSelector('#sGitOffer:not([hidden])');
+  await a.page.click('#sToGit');
+  await a.page.waitForSelector('#gitEditOverlay.open');
+  assert.equal(await a.page.inputValue('#gUrl'), 'https://github.com/openai/whisper');
+  await a.page.fill('#gUrl', S('/page'));
+  await a.page.waitForSelector('#gSiteOffer:not([hidden])');
+  kill(a.app);
+});
+
+t('websites: open and copy link count as recently used; search finds them from Prompts; favorites work', async () => {
+  const a = await launch();
+  await siteReady;
+  await a.page.click('[data-section="sites"]');
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/page'));
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#sLookup').textContent));
+  await a.page.click('#sSave');
+  await a.app.evaluate(({ shell }) => { global.__opened = []; shell.openExternal = async u => { global.__opened.push(u); }; });
+  await a.page.click('[data-sgo]');
+  assert.deepEqual(await a.app.evaluate(() => global.__opened), [S('/page')]);
+  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText());
+  try {
+    await a.page.click('[data-slink]');
+    await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
+    assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), S('/page'));
+  } finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
+  await a.page.click('[data-view="recent"]');
+  assert.equal(await a.page.locator('.site-card').count(), 1);
+  await a.page.click('[data-sstar]');
+  await a.page.click('[data-view="fav"]');
+  assert.equal(await a.page.locator('.site-card').count(), 1);
+  await a.page.click('[data-section="prompts"]');
+  await a.page.fill('#q', 'cozy');
+  assert.equal(await a.page.locator('.group-title', { hasText: 'Websites' }).count(), 1);
+  assert.equal(await a.page.locator('.site-card').count(), 1);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('import bookmarks: folders become jars, links come in, details fill in by themselves', async () => {
+  const bm = await fakeBookmarks();
+  const a = await launch(null, { PROMPTJAR_BOOKMARKS_DIR: bm });
+  await a.page.click('[data-section="sites"]');
+  await a.page.click('#importBtn');
+  await a.page.waitForSelector('[data-ifold]');
+  assert.equal(await a.page.textContent('#iFrom option'), 'Chrome - Ali (Default)');
+  assert.deepEqual(await a.page.$$eval('.import-name', els => els.map(e => e.textContent)), ['Bookmarks bar', 'Study', 'Other bookmarks']);
+  await a.page.check('[data-ifold="0"]');
+  assert.ok(await a.page.isChecked('[data-ifold="1"]'), 'ticking a folder ticks the folders inside');
+  assert.match(await a.page.textContent('#iSum'), /^2 links\./);
+  await a.page.selectOption('[data-idest="1"]', { label: 'Learning' });
+  await a.page.click('#iGo');
+  await waitSaved(a.file, l => l.sites.length === 2);
+  let l = readLib(a.file);
+  assert.ok(l.siteJars.some(j => j.name === 'Bookmarks bar'), 'new jar made');
+  assert.equal(l.siteJars.length, 4);
+  for (let i = 0; i < 80; i++) { l = readLib(a.file); if (l.sites.every(s => !s.needsInfo)) break; await sleep(150); }
+  const byUrl = Object.fromEntries(l.sites.map(s => [s.url, s]));
+  assert.equal(byUrl[S('/page')].title, 'My fonts', 'the bookmark name is kept');
+  assert.equal(byUrl[S('/page')].description, 'Free fonts for video titles');
+  assert.match(byUrl[S('/page')].image, /\.jpg$/);
+  assert.equal(byUrl[S('/learn')].title, 'Learn & grow', 'an empty bookmark name is filled in');
+  assert.equal(byUrl[S('/learn')].jarId, 's-learn');
+  /* importing again skips what is already saved */
+  await a.page.click('#importBtn');
+  await a.page.waitForSelector('[data-ifold]');
+  await a.page.check('[data-ifold="0"]');
+  assert.match(await a.page.textContent('#iSum'), /2 already saved will be skipped/);
+  assert.ok(await a.page.isDisabled('#iGo'));
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('import bookmarks: a restart finishes the fill-in that was still waiting', async () => {
+  const a = await launch();
+  await siteReady;
+  kill(a.app);
+  const lib = readLib(a.file);
+  lib.sites = [{ id: 'w1', url: S('/learn'), title: '127.0.0.1', jarId: 's-tools', needsInfo: true, created: 1 }];
+  fs.writeFileSync(a.file, JSON.stringify(lib));
+  const b = await launch(a.dataDir);
+  await waitSaved(b.file, l => l.sites[0].needsInfo === false);
+  assert.equal(readLib(b.file).sites[0].title, 'Learn & grow');
+  kill(b.app);
+});
+
+t('backup carries website pictures; restore puts them back', async () => {
+  const a = await launch();
+  await siteReady;
+  await a.page.click('[data-section="sites"]');
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/page'));
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#sLookup').textContent));
+  await a.page.click('#sSave');
+  await waitSaved(a.file, l => l.sites.length === 1);
+  const s = readLib(a.file).sites[0];
+  const bak = path.join(a.dataDir, 'with-pics.json');
+  await a.app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, bak);
+  await a.page.click('#backupBtn');
+  for (let i = 0; i < 30 && !fs.existsSync(bak); i++) await sleep(100);
+  const b = readLib(bak);
+  assert.ok(b.siteImages[s.icon] && b.siteImages[s.image], 'pictures are in the backup');
+  assert.ok(!('siteImages' in readLib(a.file)), 'library.json holds no pictures');
+  fs.rmSync(path.join(a.dataDir, 'site-images'), { recursive: true });
+  await a.page.click('#restoreBtn');
+  await a.page.waitForSelector('#askOverlay.open');
+  assert.match(await a.page.textContent('#askDetail'), /1 website/);
+  await a.page.click('#askYes');
+  for (let i = 0; i < 30 && !fs.existsSync(path.join(a.dataDir, 'site-images', s.image)); i++) await sleep(100);
+  assert.ok(fs.existsSync(path.join(a.dataDir, 'site-images', s.image)));
+  await imgLoaded(a.page, '.site-card .site-pic img');
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('an older library file (0.2.0, no websites) opens with the starter website jars', async () => {
+  const a = await launch();
+  kill(a.app);
+  const lib = readLib(a.file); delete lib.siteJars; delete lib.sites;
+  fs.writeFileSync(a.file, JSON.stringify(lib));
+  const b = await launch(a.dataDir);
+  await b.page.click('[data-section="sites"]');
+  assert.equal(await b.page.locator('#jars .jar-row').count(), 3);
+  assert.equal(await b.page.locator('.card').count(), 0);
+  assert.ok(await b.page.locator('#emptyImport').isVisible());
+  await b.page.click('[data-section="prompts"]');
+  assert.equal(await b.page.locator('.card').count(), 11);
+  assert.deepEqual(b.errors, []);
+  kill(b.app);
+});
+
 (async () => {
   let failed = 0;
   for (const x of tests) {
     const t0 = Date.now();
     try { await x.fn(); console.log('ok   ' + x.name + ' (' + (Date.now() - t0) + ' ms)'); }
-    catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(e && e.message || e).split('\n').slice(0, 4).join('\n     ')); }
+    catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(e && e.message || e).split('\n').slice(0, 14).join('\n     ')); }
   }
   console.log(`\n${tests.length - failed}/${tests.length} passed`);
-  gh.close();
+  gh.close(); site.close();
   process.exit(failed ? 1 : 0);
 })();
