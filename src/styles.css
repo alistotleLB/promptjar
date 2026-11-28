@@ -236,3 +236,17 @@ body.loading .app{visibility:hidden}
 .add-key svg{width:16px;height:16px}
 .add-copied{border-bottom:2px dashed #D6D0C8!important;border-radius:var(--r-md) var(--r-md) 0 0!important;margin-bottom:4px}
 .add-copied .add-key{background:var(--btn-orange);border-color:var(--btn-orange);color:var(--white)}
+
+/* ---------- import bookmarks ---------- */
+.modal.wide{width:min(760px,100%)}
+.import-list{display:grid;gap:4px;max-height:46vh;overflow:auto;background:var(--white);border:2px solid var(--line);border-radius:var(--r-md);padding:8px}
+.import-list:empty{display:none}
+.import-row{display:flex;align-items:center;gap:10px;padding:4px 6px 4px calc(6px + var(--depth,0) * 22px);border-radius:10px}
+.import-row:hover{background:var(--cream)}
+.import-tick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;font-weight:600;cursor:pointer}
+.import-tick input{width:18px;height:18px;flex:none;accent-color:var(--btn-orange)}
+.import-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.import-tick .count{color:var(--muted);font-weight:600;font-size:13px;white-space:nowrap}
+.import-row select{width:auto;max-width:240px;padding:6px 10px;font-size:14px;border:2px solid var(--line);border-radius:10px;background:var(--white)}
+.import-sum{margin:0 0 16px;font-weight:600;color:var(--muted)}
+.import-none{font-size:15px!important}

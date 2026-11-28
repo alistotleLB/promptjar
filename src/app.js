@@ -470,10 +470,16 @@ async function restore() {
   const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.`, 'Replace library', true);
   if (!yes) return;
   if (saveTimer) saveNow();
+  fillHold = true; /* the fill-in must not write into the library being replaced */
+  try { await restoreNow(r); } finally { fillHold = false; runFillQueue(); }
+}
+async function restoreNow(r) {
+  const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
   await saving;
   const kept = await api.keepCopy();
   if (!kept.ok) { await ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); return; }
-  lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null;
+  if (r.imagesToken) await api.restoreImages(r.imagesToken); /* only adds pictures, never deletes */
+  lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
   render(); await saveNow();
   toast(`Restored ${count(lib)}. Your old library is in ${kept.name}`);
 }
@@ -733,6 +739,131 @@ $('#svDelYes').addEventListener('click', () => {
 
 function setSection(s) { if (s === section) return; section = s; view = { type: 'all', id: null }; $('#q').value = ''; render(); }
 
+/* ---------- import bookmarks ---------- */
+let iFolders = [];  /* folders of the chosen profile: { path, name, depth, links } */
+let iToken = 0;
+const siteKeyOf = url => window.PJSiteLink.siteKey(url);
+async function openImport() {
+  const token = ++iToken;
+  iFolders = [];
+  $('#iList').innerHTML = ''; $('#iSum').textContent = 'Looking for bookmarks…'; $('#iGo').disabled = true; $('#iNone').hidden = true;
+  openOverlay('#importOverlay', '#iFrom');
+  let profiles = [];
+  try { profiles = await api.bookmarkProfiles(); } catch (e) { /* none */ }
+  if (token !== iToken) return;
+  $('#iFromField').hidden = !profiles.length; $('#iNone').hidden = !!profiles.length;
+  $('#iFrom').innerHTML = profiles.map(p => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('');
+  if (!profiles.length) { $('#iSum').textContent = ''; $('#importOverlay [data-close]').focus(); return; }
+  await loadImportFolders();
+}
+async function loadImportFolders() {
+  const token = ++iToken;
+  $('#iList').innerHTML = ''; $('#iSum').textContent = 'Reading bookmarks…'; $('#iGo').disabled = true;
+  let folders = [];
+  try { folders = await api.bookmarkFolders($('#iFrom').value); } catch (e) { /* unreadable */ }
+  if (token !== iToken || !$('#importOverlay').classList.contains('open')) return;
+  iFolders = folders;
+  const jarOpts = lib.siteJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
+  $('#iList').innerHTML = folders.length ? folders.map((f, i) => {
+    const same = lib.siteJars.find(j => j.name.toLowerCase() === f.name.toLowerCase());
+    return `<div class="import-row" style="--depth:${Math.min(f.depth, 6)}">
+      <label class="import-tick"><input type="checkbox" data-ifold="${i}"><span class="import-name" title="${esc(f.path)}">${esc(f.name)}</span><span class="count">${plural(f.links.length, 'link')}</span></label>
+      <select data-idest="${i}" aria-label="Jar for ${esc(f.path)}">${same ? '' : `<option value="new">New jar “${esc(f.name)}”</option>`}${jarOpts}</select>
+    </div>`;
+  }).join('') : '<p class="hint">This profile has no bookmarks.</p>';
+  folders.forEach((f, i) => { const same = lib.siteJars.find(j => j.name.toLowerCase() === f.name.toLowerCase()); if (same) $(`[data-idest="${i}"]`).value = same.id; });
+  updateImportSum();
+}
+/* what an import would add right now: [{ link, folder index }], skipping links already saved or repeated */
+function importPlan() {
+  const seen = new Set(lib.sites.map(s => siteKeyOf(s.url)));
+  const plan = []; let skipped = 0;
+  $$('[data-ifold]').forEach(cb => {
+    if (!cb.checked) return;
+    const i = Number(cb.dataset.ifold);
+    for (const l of iFolders[i].links) { const k = siteKeyOf(l.url); if (seen.has(k)) skipped++; else { seen.add(k); plan.push({ link: l, i }); } }
+  });
+  return { plan, skipped };
+}
+function updateImportSum() {
+  if (!iFolders.length) { $('#iSum').textContent = ''; $('#iGo').disabled = true; $('#iGo').textContent = 'Import'; return; }
+  const { plan, skipped } = importPlan();
+  const ticked = $$('[data-ifold]').filter(c => c.checked).length;
+  const mins = Math.max(1, Math.ceil(plan.length * 2.5 / 60));
+  $('#iSum').textContent = !ticked ? 'Tick at least one folder.' : `${plural(plan.length + skipped, 'link')}${skipped ? `, ${skipped} already saved will be skipped` : ''}.${plan.length ? ` About ${plural(mins, 'minute')} to fill in details in the background.` : ''}`;
+  $('#iGo').disabled = !plan.length;
+  $('#iGo').textContent = plan.length ? 'Import ' + plan.length : 'Import';
+}
+$('#iFrom').addEventListener('change', loadImportFolders);
+$('#iList').addEventListener('change', e => {
+  const cb = e.target.closest('[data-ifold]');
+  if (cb) { /* ticking a folder ticks (or unticks) the folders inside it */
+    const i = Number(cb.dataset.ifold), d = iFolders[i].depth;
+    for (let k = i + 1; k < iFolders.length && iFolders[k].depth > d; k++) $(`[data-ifold="${k}"]`).checked = cb.checked;
+  }
+  updateImportSum();
+});
+$('#iGo').addEventListener('click', () => {
+  const { plan, skipped } = importPlan();
+  if (!plan.length) return;
+  const jarFor = new Map(), made = [];
+  const now = Date.now();
+  plan.forEach(({ link, i }, n) => {
+    if (!jarFor.has(i)) {
+      const dest = $(`[data-idest="${i}"]`).value;
+      let j = dest !== 'new' && lib.siteJars.find(x => x.id === dest);
+      if (!j) j = lib.siteJars.find(x => x.name.toLowerCase() === iFolders[i].name.toLowerCase());
+      if (!j) {
+        const used = new Set(lib.siteJars.map(x => x.color));
+        j = { id: uid(), name: iFolders[i].name, color: COLORS.find(c => !used.has(c)) || COLORS[lib.siteJars.length % COLORS.length], icon: 'star' };
+        lib.siteJars.push(j); made.push(j);
+      }
+      jarFor.set(i, j.id);
+    }
+    /* created counts down so the first bookmark shows first under "Recent" */
+    lib.sites.push({ id: uid(), url: link.url, title: link.title || siteDomain(link.url), description: '', note: '', jarId: jarFor.get(i), icon: '', image: '', fav: false, lastUsed: 0, created: now - n, needsInfo: true });
+  });
+  persist(); closeOverlays(); setSection('sites'); view = { type: 'all', id: null }; render();
+  toast(`Imported ${plural(plan.length, 'website')}${made.length ? ` into ${plural(made.length, 'new jar')}` : ''}${skipped ? `. ${skipped} already saved` : ''}`);
+  runFillQueue();
+});
+
+/* background fill-in: one site at a time, about a second apart. Sites waiting carry needsInfo, so it resumes after a restart. */
+let fillRunning = false, fillPaused = false, fillHold = false, fillDone = 0;
+const fillWaiting = () => lib.sites.filter(s => s.needsInfo);
+function updateFillStatus() {
+  const left = fillWaiting().length;
+  if (!left) fillDone = 0;
+  $('#fillStatus').hidden = !left;
+  $('#fillText').textContent = fillPaused ? `Details paused, ${left} to go.` : `Filling in details… ${fillDone + 1} of ${fillDone + left}`;
+  $('#fillPause').textContent = fillPaused ? 'Resume' : 'Pause';
+}
+async function runFillQueue() {
+  if (fillRunning || fillPaused || fillHold || readOnly) { updateFillStatus(); return; }
+  fillRunning = true;
+  try {
+    while (!fillPaused && !fillHold) {
+      const s = fillWaiting().sort((a, b) => b.created - a.created)[0];
+      if (!s) break;
+      updateFillStatus();
+      let res = null;
+      try { res = await api.siteInfo(s.url); } catch (e) { /* counts as done */ }
+      if (lib.sites.includes(s) && s.needsInfo) { /* not deleted, restored over or saved by hand meanwhile */
+        if (res && res.ok) {
+          const i = res.info;
+          if ((!s.title || s.title === siteDomain(s.url)) && i.title) s.title = i.title; /* never replaces the bookmark's own name */
+          if (!s.description) s.description = i.description || '';
+          if (!s.icon) s.icon = i.icon || '';
+          if (!s.image) s.image = i.image || '';
+        }
+        s.needsInfo = false; fillDone++; persist(); render();
+      }
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  } finally { fillRunning = false; updateFillStatus(); }
+}
+$('#fillPause').addEventListener('click', () => { fillPaused = !fillPaused; updateFillStatus(); if (!fillPaused) runFillQueue(); });
+
 /* ---------- the one Add button ---------- */
 let copiedLink = null, menuToken = 0;
 const addMenuOpen = () => !$('#addMenu').hidden;
@@ -817,6 +948,7 @@ document.addEventListener('click', e => {
   const o = t.closest('[data-open],[data-fill]'); if (o) { const p = promptById(o.dataset.open || o.dataset.fill); if (p) openView(p); return; }
   if (t.closest('[data-close]') || (t.classList.contains('overlay') && downOn === t)) { closeOverlays(); return; }
   if (t.closest('#emptyAdd')) { addHere(); return; }
+  if (t.closest('#importBtn') || t.closest('#emptyImport')) { openImport(); return; }
   if (t.closest('#clearQ')) { $('#q').value = ''; renderMain(); $('#q').focus(); return; }
   const so = t.closest('[data-sort]'); if (so) { sort = so.dataset.sort; $$('[data-sort]').forEach(b => b.setAttribute('aria-pressed', b === so)); renderMain(); return; }
   if (t.closest('#vCopy')) {
@@ -880,6 +1012,7 @@ api.onMenu(cmd => {
   }
   render();
   document.body.classList.remove('loading');
+  runFillQueue(); /* finish a bookmark import that was still filling in when PromptJar closed */
   window.__pj = { get lib() { return lib; } }; /* read-only view for the desktop tests */
 })();
 })();

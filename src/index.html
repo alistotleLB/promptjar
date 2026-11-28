@@ -236,6 +236,26 @@
   </form>
 </div>
 
+<!-- import bookmarks from Chrome or Edge -->
+<div class="overlay" id="importOverlay">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="iTitle">
+    <div class="modal-head">
+      <div><h2 id="iTitle">Import bookmarks</h2><p class="desc">Tick the folders you want. Each one becomes a jar, or goes into a jar you already have.</p></div>
+      <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="fields">
+      <div class="field" id="iFromField"><label for="iFrom">From</label><select id="iFrom"></select></div>
+      <p class="hint import-none" id="iNone" hidden>PromptJar couldn’t find any Chrome or Edge bookmarks on this computer.</p>
+      <div class="import-list" id="iList" role="group" aria-label="Bookmark folders"></div>
+    </div>
+    <p class="import-sum" id="iSum" role="status"></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-orange" id="iGo" disabled>Import</button>
+    </div>
+  </div>
+</div>
+
 <!-- simple yes/no question -->
 <div class="overlay" id="askOverlay">
   <div class="modal narrow" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askDetail">

@@ -10,6 +10,7 @@ const repolink = require('../src/repolink.js');
 const sitelink = require('../src/sitelink.js');
 const siteinfo = require('./siteinfo.cjs');
 const siteimages = require('./siteimages.cjs');
+const bookmarks = require('./bookmarks.cjs');
 
 const PAGE = path.join(__dirname, '..', 'src', 'index.html');
 const ICON = path.join(__dirname, '..', 'build', 'icon.png');
@@ -74,7 +75,11 @@ ipcMain.handle('pj:export', async (e, library) => {
     if (!clean) return { ok: false, error: 'Nothing to back up.' };
     const r = await dialog.showSaveDialog(win, { title: 'Back up your prompts', defaultPath: path.join(app.getPath('documents'), 'PromptJar backup ' + today() + '.json'), filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
-    await store.writeAtomic(r.filePath, JSON.stringify(clean, null, 2));
+    /* a backup is complete: it carries the website pictures too (library.json itself never does) */
+    const names = new Set();
+    for (const s of clean.sites) { if (s.icon) names.add(s.icon); if (s.image) names.add(s.image); }
+    const siteImages = await siteimages.exportImages(IMAGES_DIR, [...names]);
+    await store.writeAtomic(r.filePath, JSON.stringify({ ...clean, siteImages }, null, 2));
     return { ok: true, name: path.basename(r.filePath) };
   } catch (err) { console.error('PromptJar: export failed', err); return { ok: false, error: plainError(err) }; }
 });
@@ -84,12 +89,22 @@ ipcMain.handle('pj:import', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Restore from a backup', defaultPath: app.getPath('documents'), properties: ['openFile'], filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
     const stat = await fs.promises.stat(r.filePaths[0]);
-    if (stat.size > 50 * 1024 * 1024) return { ok: false, error: 'That file is too big to be a PromptJar backup.' };
-    let lib = null;
-    try { lib = store.normalizeLibrary(JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8'))); } catch (err) { /* not JSON */ }
+    if (stat.size > 500 * 1024 * 1024) return { ok: false, error: 'That file is too big to be a PromptJar backup.' };
+    let lib = null, raw = null;
+    try { raw = JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8')); lib = store.normalizeLibrary(raw); } catch (err) { /* not JSON */ }
     if (!lib) return { ok: false, error: 'That file isn’t a PromptJar backup. Your prompts weren’t changed.' };
-    return { ok: true, library: lib, name: path.basename(r.filePaths[0]) };
+    /* the pictures wait here until the page says the restore really happens */
+    pendingImages = { token: Math.random().toString(36).slice(2), map: raw && raw.siteImages && typeof raw.siteImages === 'object' ? raw.siteImages : {} };
+    return { ok: true, library: lib, name: path.basename(r.filePaths[0]), imagesToken: pendingImages.token };
   } catch (err) { console.error('PromptJar: import failed', err); return { ok: false, error: plainError(err) }; }
+});
+
+let pendingImages = null;
+ipcMain.handle('pj:restore-images', async (e, token) => {
+  if (!pendingImages || pendingImages.token !== token) return { ok: false, count: 0 };
+  const map = pendingImages.map; pendingImages = null;
+  try { return { ok: true, count: await siteimages.importImages(IMAGES_DIR, map) }; }
+  catch (err) { console.error('PromptJar: restore pictures', err); return { ok: false, count: 0 }; }
 });
 
 /* Gits: look up a pasted link (public repos only) and open a repo in the browser. Only github.com is ever opened. */
@@ -123,6 +138,13 @@ ipcMain.handle('pj:clipboard-link', () => {
   return sitelink.normalizeSiteUrl(t);
 });
 ipcMain.on('pj:open-site', (e, url) => { const u = sitelink.normalizeSiteUrl(url); if (u) shell.openExternal(u); });
+
+/* Import bookmarks: list Chrome/Edge profiles, then one profile's folders (read-only) */
+ipcMain.handle('pj:bookmark-profiles', () => { try { return bookmarks.findProfiles().map(p => ({ id: p.id, label: p.label })); } catch (e) { return []; } });
+ipcMain.handle('pj:bookmark-folders', (e, id) => {
+  const p = bookmarks.findProfiles().find(x => x.id === id); /* only a profile we listed ourselves */
+  return p ? bookmarks.readFolders(p.file) : [];
+});
 
 /* start-up tidy of pictures, after the library is read */
 let tidied = false;
