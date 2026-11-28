@@ -52,6 +52,9 @@ async function closeNormally(app) {
 const readLib = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const waitSaved = async (file, test) => { for (let i = 0; i < 40; i++) { try { if (test(readLib(file))) return; } catch (e) { /* mid-write */ } await sleep(100); } throw new Error('save did not land'); };
 
+/* the one Add button: open its menu, pick prompt / git / site */
+const pick = async (page, kind) => { await page.click('#addBtn'); await page.click('[data-add="' + kind + '"]'); };
+
 const tests = [];
 const t = (name, fn) => tests.push({ name, fn });
 
@@ -66,7 +69,7 @@ t('first start: starter prompts, file created, no errors', async () => {
 
 t('add a prompt, restart, it is still there', async () => {
   const a = await launch();
-  await a.page.click('#addBtn');
+  await pick(a.page, 'prompt');
   await a.page.fill('#eName', 'Podcast intro');
   await a.page.fill('#eText', 'Write a 30-second intro for an episode about {topic}.');
   await a.page.click('#eSave');
@@ -79,7 +82,7 @@ t('add a prompt, restart, it is still there', async () => {
 
 t('empty form shows both errors and saves nothing', async () => {
   const a = await launch();
-  await a.page.click('#addBtn');
+  await pick(a.page, 'prompt');
   await a.page.click('#eSave');
   assert.ok(await a.page.locator('#fName.invalid').isVisible());
   assert.ok(await a.page.locator('#fText.invalid .err').isVisible());
@@ -229,7 +232,7 @@ t('a prompts file that can not be read is left alone and nothing is written over
   const a = await launch(dataDir);
   assert.ok(await a.page.locator('#notice').isVisible());
   assert.match(await a.page.textContent('#noticeText'), /prompts are safe/);
-  await a.page.click('#addBtn');
+  await pick(a.page, 'prompt');
   await a.page.fill('#eName', 'X'); await a.page.fill('#eText', 'Y');
   await a.page.click('#eSave');
   await sleep(600);
@@ -252,11 +255,11 @@ t('closing while saves fail asks first, and "keep open" keeps the window', async
   kill(a.app);
 });
 
-t('menu "Add a prompt" does not wipe a half-typed prompt', async () => {
+t('menu "Add…" does not wipe a half-typed prompt', async () => {
   const a = await launch();
-  await a.page.click('#addBtn');
+  await pick(a.page, 'prompt');
   await a.page.fill('#eName', 'Half typed');
-  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:menu', 'add'));
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:menu', 'add-menu'));
   await sleep(200);
   assert.equal(await a.page.inputValue('#eName'), 'Half typed');
   kill(a.app);
@@ -275,7 +278,7 @@ t('a damaged prompts file is kept aside and the user is told', async () => {
 /* ---------- gits ---------- */
 async function addGit(page, link, extra) {
   await page.click('[data-section="gits"]');
-  await page.click('#addBtn');
+  await pick(page, 'git');
   await page.fill('#gUrl', link);
   if (extra) await extra();
 }
@@ -315,7 +318,7 @@ t('gits: unknown repo says so, title falls back to the repo name, can still save
   assert.equal(await a.page.inputValue('#gTitle'), 'secret-thing');
   await a.page.click('#gSave');
   await waitSaved(a.file, l => l.repos.length === 1 && l.repos[0].stars === null);
-  await a.page.click('#addBtn');
+  await pick(a.page, 'git');
   await a.page.fill('#gUrl', 'not a link');
   await a.page.fill('#gTitle', 'X');
   await a.page.click('#gSave');
@@ -331,7 +334,7 @@ t('gits: typing in the title first is never overwritten by the lookup; the same 
   assert.equal(await a.page.inputValue('#gDesc'), 'Robust Speech Recognition');
   await a.page.click('#gSave');
   await waitSaved(a.file, l => l.repos.length === 1);
-  await a.page.click('#addBtn');
+  await pick(a.page, 'git');
   await a.page.fill('#gUrl', 'git@github.com:OpenAI/whisper.git');
   await a.page.waitForSelector('#gDup:not([hidden])');
   assert.match(await a.page.textContent('#gDupText'), /Already in your library, in “AI tools”/);
@@ -387,7 +390,7 @@ t('search is universal: finds gits from the prompts side and prompts from the gi
   await a.page.click('[data-jar="writing"]');
   await a.page.fill('#q', 'subtitles');
   assert.equal(await a.page.locator('.repo-card').count(), 1);
-  assert.match(await a.page.textContent('#sub'), /1 match for “subtitles” in all your prompts and gits/);
+  assert.match(await a.page.textContent('#sub'), /1 match for “subtitles” in everything you saved/);
   await a.page.fill('#q', 'caption');
   assert.equal(await a.page.locator('.card').count(), 1);
   await a.page.fill('#q', '');

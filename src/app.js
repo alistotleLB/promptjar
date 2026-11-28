@@ -3,6 +3,7 @@
 'use strict';
 const { blanksOf, fillBlanks, splitBlanks } = window.PJBlanks;
 const { parseRepoUrl, repoUrl, cloneCommand, sameRepo } = window.PJRepoLink;
+const { normalizeSiteUrl, siteDomain, isSameSite } = window.PJSiteLink;
 const api = window.promptjar;
 
 const COLORS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
@@ -26,6 +27,7 @@ const ICONS = {
   git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-4.5 3.5-10 6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5S9.5 6.1 12 3.5z"/>',
 };
 const JAR_ICONS = ['video', 'pen', 'people', 'chat', 'doc', 'star', 'bulb', 'code', 'heart', 'music'];
 const svg = (n, filled) => `<svg viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ICONS.star}</svg>`;
@@ -36,8 +38,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const withBlanks = t => splitBlanks(t).map((part, i) => i % 2 ? `<span class="blank">${esc(part)}</span>` : esc(part)).join('');
 
-let lib = { app: 'promptjar', version: 1, jars: [], prompts: [], repoJars: [], repos: [] };
-let section = 'prompts'; /* 'prompts' or 'gits' */
+let lib = { app: 'promptjar', version: 1, jars: [], prompts: [], repoJars: [], repos: [], siteJars: [], sites: [] };
+let section = 'prompts'; /* 'prompts', 'gits' or 'sites' */
 let view = { type: 'all', id: null };
 let sort = 'recent';
 let current = null;   /* prompt open in the view dialog */
@@ -48,9 +50,19 @@ const jar = id => lib.jars.find(j => j.id === id) || lib.jars[0];
 const rjar = id => lib.repoJars.find(j => j.id === id) || lib.repoJars[0];
 const promptById = id => lib.prompts.find(p => p.id === id);
 const repoById = id => lib.repos.find(r => r.id === id);
+const sjar = id => lib.siteJars.find(j => j.id === id) || lib.siteJars[0];
+const siteById = id => lib.sites.find(s => s.id === id);
 const isGits = () => section === 'gits';
-const jarList = () => isGits() ? lib.repoJars : lib.jars;   /* the jars of the section on screen */
-const itemList = () => isGits() ? lib.repos : lib.prompts;
+const isSites = () => section === 'sites';
+const SECTIONS = {
+  prompts: { jars: 'jars', items: 'prompts', word: 'prompt', all: 'All prompts', icon: 'home', heading: 'Your jars' },
+  gits: { jars: 'repoJars', items: 'repos', word: 'git', all: 'All gits', icon: 'git', heading: 'Your git jars' },
+  sites: { jars: 'siteJars', items: 'sites', word: 'website', all: 'All websites', icon: 'globe', heading: 'Your website jars' },
+};
+const sec = () => SECTIONS[section];
+const jarList = () => lib[sec().jars];   /* the jars of the section on screen */
+const itemList = () => lib[sec().items];
+const imgUrl = name => 'pjimg://img/' + encodeURIComponent(name);
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const recency = p => Math.max(p.lastUsed || 0, p.created || 0);
 
@@ -103,10 +115,10 @@ api.onFlush(async mode => {
 function renderSide() {
   const items = itemList();
   $$('[data-section]').forEach(b => b.setAttribute('aria-pressed', b.dataset.section === section));
-  $('#jarsHeading').textContent = isGits() ? 'Your git jars' : 'Your jars';
-  $('#addLabel').textContent = isGits() ? 'Add a git' : 'Add a prompt';
+  $('#jarsHeading').textContent = sec().heading;
+  $('#siteTools').hidden = !isSites();
   const views = [
-    { type: 'all', label: isGits() ? 'All gits' : 'All prompts', icon: isGits() ? 'git' : 'home', n: items.length },
+    { type: 'all', label: sec().all, icon: sec().icon, n: items.length },
     { type: 'fav', label: 'Favorites', icon: 'star', n: items.filter(p => p.fav).length },
     { type: 'recent', label: 'Recently used', icon: 'clock', n: '' },
   ];
@@ -133,6 +145,7 @@ function visible() {
 /* search is universal: it looks through every prompt and every git, whatever is on screen */
 const promptHit = (p, q) => (p.title + ' ' + (p.description || '') + ' ' + p.text + ' ' + jar(p.jarId).name).toLowerCase().includes(q);
 const repoHit = (r, q) => [r.title, r.description, r.note, r.owner + '/' + r.repo, r.language, rjar(r.jarId).name].join(' ').toLowerCase().includes(q);
+const siteHit = (s, q) => [s.title, s.description, s.note, s.url, sjar(s.jarId).name].join(' ').toLowerCase().includes(q);
 
 function promptCard(p) {
   const jj = jar(p.jarId), hasBlanks = blanksOf(p.text).length > 0;
@@ -186,33 +199,71 @@ function repoCard(r) {
     </article>`;
 }
 
+/* a website's picture panel: its preview picture, else the jar color with its icon or first letter */
+function sitePic(s, jj) {
+  const fallback = `<span class="site-fallback">${s.icon ? `<img class="site-img" src="${imgUrl(s.icon)}" alt="">` : esc((s.title || siteDomain(s.url) || '?').trim().charAt(0).toUpperCase())}</span>`;
+  return `<div class="site-pic c-${jj.color}">${s.image ? `<img class="site-img" src="${imgUrl(s.image)}" alt="">` : fallback}</div>`;
+}
+const siteIcon = s => s.icon ? `<img class="site-icon site-img" src="${imgUrl(s.icon)}" alt="">` : `<span class="site-icon none">${svg('globe')}</span>`;
+function siteCard(s) {
+  const jj = sjar(s.jarId);
+  return `<article class="card site-card">
+      ${sitePic(s, jj)}
+      <div class="card-top"><span class="tag c-${jj.color}">${esc(jj.name)}</span>
+        <button class="star" data-sstar="${esc(s.id)}" aria-pressed="${s.fav}" aria-label="Favorite: ${esc(s.title)}" title="${s.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', s.fav)}</button></div>
+      <h3 class="site-title">${siteIcon(s)}<button class="card-open" data-sopen="${esc(s.id)}">${esc(s.title)}</button></h3>
+      <p class="repo-path">${esc(siteDomain(s.url))}</p>
+      <p class="preview two">${s.description ? esc(s.description) : (s.needsInfo ? '<i>Filling in details…</i>' : '<i>No description</i>')}</p>
+      <div class="card-row">
+        <button class="btn btn-ink" data-sgo="${esc(s.id)}">${svg('out')}Open</button>
+        <button class="btn btn-ghost" data-slink="${esc(s.id)}">${svg('link')}Copy link</button>
+      </div>
+    </article>`;
+}
+/* a picture file that went missing: show the fallback instead of a broken image */
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains('site-img')) return;
+  if (img.classList.contains('site-icon')) { img.outerHTML = `<span class="site-icon none">${svg('globe')}</span>`; return; }
+  const pic = img.closest('.site-pic,.site-big,.site-fallback,.site-icon-slot');
+  if (pic && pic.classList.contains('site-pic') && !img.closest('.site-fallback')) { img.outerHTML = `<span class="site-fallback">${svg('globe')}</span>`; return; }
+  img.remove();
+}, true);
+
 function renderSearch(q) {
   const lq = q.toLowerCase();
-  const prompts = sorted(lib.prompts.filter(p => promptHit(p, lq)));
-  const repos = sorted(lib.repos.filter(r => repoHit(r, lq)));
-  const total = prompts.length + repos.length;
+  const found = {
+    prompts: ['Prompts', sorted(lib.prompts.filter(p => promptHit(p, lq))), promptCard],
+    gits: ['Gits', sorted(lib.repos.filter(r => repoHit(r, lq))), repoCard],
+    sites: ['Websites', sorted(lib.sites.filter(s => siteHit(s, lq))), siteCard],
+  };
+  const total = Object.values(found).reduce((n, g) => n + g[1].length, 0);
   $('#title').textContent = 'Search';
-  $('#sub').textContent = `${total} match${total === 1 ? '' : 'es'} for “${q}” in all your prompts and gits`;
+  $('#sub').textContent = `${total} match${total === 1 ? '' : 'es'} for “${q}” in everything you saved`;
   if (!total) {
     $('#grid').innerHTML = `<div class="empty"><h3>Nothing matches “${esc(q)}”</h3><p>Try a shorter word.</p><button class="btn btn-ghost" id="clearQ">Clear search</button></div>`;
     return;
   }
-  const group = (label, list, card) => list.length ? `<h2 class="group-title">${label} <span>${list.length}</span></h2>` + list.map(card).join('') : '';
-  const pg = group('Prompts', prompts, promptCard), rg = group('Gits', repos, repoCard);
-  $('#grid').innerHTML = isGits() ? rg + pg : pg + rg;
+  /* the section on screen first, then the others in their usual order */
+  const order = [section, ...Object.keys(found).filter(k => k !== section)];
+  $('#grid').innerHTML = order.map(k => { const [label, list, card] = found[k]; return list.length ? `<h2 class="group-title">${label} <span>${list.length}</span></h2>` + list.map(card).join('') : ''; }).join('');
 }
 
 function renderMain() {
   const q = $('#q').value.trim();
   if (q) { renderSearch(q); return; }
-  const titles = isGits() ? { all: 'All gits', fav: 'Favorite gits', recent: 'Recently used' } : { all: 'All prompts', fav: 'Favorites', recent: 'Recently used' };
-  const j = view.type === 'jar' ? (isGits() ? rjar(view.id) : jar(view.id)) : null;
+  const titles = { all: sec().all, fav: isGits() ? 'Favorite gits' : isSites() ? 'Favorite websites' : 'Favorites', recent: 'Recently used' };
+  const j = view.type === 'jar' ? jarList().find(x => x.id === view.id) || jarList()[0] : null;
   $('#title').textContent = j ? j.name : titles[view.type];
   const list = visible();
-  $('#sub').textContent = isGits() ? `${plural(list.length, 'git')}. Your library of GitHub repos.` : `${plural(list.length, 'prompt')}. Pick one, fill the blanks, copy.`;
+  $('#sub').textContent = isGits() ? `${plural(list.length, 'git')}. Your library of GitHub repos.` : isSites() ? `${plural(list.length, 'website')}. Your library of links.` : `${plural(list.length, 'prompt')}. Pick one, fill the blanks, copy.`;
   if (!list.length) {
     let html;
-    if (isGits()) {
+    if (isSites()) {
+      if (view.type === 'fav') html = `<h3>No favorite websites yet</h3><p>Click the star on a site you come back to and it’ll show up here.</p>`;
+      else if (view.type === 'recent') html = `<h3>Nothing opened yet</h3><p>Websites you open or copy show up here, newest first.</p>`;
+      else html = `<h3>${j ? 'This jar is empty' : 'Add your first website'}</h3><p>Paste a link and PromptJar fills in the rest. Or bring in your browser’s bookmarks.</p><div class="empty-actions"><button class="btn btn-orange" id="emptyAdd">Add a website</button>${j ? '' : '<button class="btn btn-ghost" id="emptyImport">Import bookmarks</button>'}</div>`;
+    } else if (isGits()) {
       if (view.type === 'fav') html = `<h3>No favorite gits yet</h3><p>Click the star on a git you come back to and it’ll show up here.</p>`;
       else if (view.type === 'recent') html = `<h3>Nothing opened yet</h3><p>Gits you open or copy show up here, newest first.</p>`;
       else html = `<h3>${j ? 'This jar is empty' : 'Add your first git'}</h3><p>Paste a GitHub link and PromptJar fills in the rest.</p><button class="btn btn-orange" id="emptyAdd">Add a git</button>`;
@@ -222,10 +273,10 @@ function renderMain() {
     $('#grid').innerHTML = `<div class="empty">${html}</div>`;
     return;
   }
-  $('#grid').innerHTML = list.map(isGits() ? repoCard : promptCard).join('');
+  $('#grid').innerHTML = list.map(isGits() ? repoCard : isSites() ? siteCard : promptCard).join('');
 }
 
-const FOCUS_KEYS = ['data-star', 'data-view', 'data-jar', 'data-jar-edit', 'data-copy', 'data-fill', 'data-open', 'data-sort', 'data-section', 'data-rstar', 'data-ropen', 'data-rgo', 'data-rlink', 'data-rclone'];
+const FOCUS_KEYS = ['data-star', 'data-view', 'data-jar', 'data-jar-edit', 'data-copy', 'data-fill', 'data-open', 'data-sort', 'data-section', 'data-rstar', 'data-ropen', 'data-rgo', 'data-rlink', 'data-rclone', 'data-sstar', 'data-sopen', 'data-sgo', 'data-slink'];
 function render() {
   const a = document.activeElement;
   const key = a && a.hasAttribute && FOCUS_KEYS.find(k => a.hasAttribute(k));
@@ -383,7 +434,7 @@ $('#jarForm').addEventListener('submit', e => {
 });
 $('#jDelete').addEventListener('click', () => {
   const j = editingJar; if (!j) return;
-  const n = itemList().filter(p => p.jarId === j.id).length, word = isGits() ? 'git' : 'prompt';
+  const n = itemList().filter(p => p.jarId === j.id).length, word = sec().word;
   $('#jDelText').textContent = n ? `“${j.name}” has ${plural(n, word)}. They won’t be deleted.` : `Delete the empty jar “${j.name}”?`;
   $('#jMoveField').hidden = !n;
   $('#jMoveLabel').textContent = `Move its ${word}s to`;
@@ -398,10 +449,10 @@ $('#jDelYes').addEventListener('click', () => {
   const moved = itemList().filter(p => p.jarId === j.id);
   moved.forEach(p => { p.jarId = to; });
   const toName = list.find(x => x.id === to).name;
-  if (isGits()) lib.repoJars = list.filter(x => x !== j); else lib.jars = list.filter(x => x !== j);
+  lib[sec().jars] = list.filter(x => x !== j);
   if (view.type === 'jar' && view.id === j.id) view = moved.length ? { type: 'jar', id: to } : { type: 'all', id: null };
   editingJar = null; persist(); closeOverlays(); render();
-  toast(moved.length ? `Jar deleted. ${plural(moved.length, isGits() ? 'git' : 'prompt')} moved to ${toName}` : 'Jar deleted');
+  toast(moved.length ? `Jar deleted. ${plural(moved.length, sec().word)} moved to ${toName}` : 'Jar deleted');
 });
 
 /* backup / restore */
@@ -415,7 +466,7 @@ async function restore() {
   const r = await api.importBackup();
   if (r.canceled) return;
   if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK', false, false); return; }
-  const count = l => `${plural(l.prompts.length, 'prompt')} and ${plural(l.repos.length, 'git')}`;
+  const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
   const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.`, 'Replace library', true);
   if (!yes) return;
   if (saveTimer) saveNow();
@@ -469,12 +520,12 @@ function showDup(text) {
   return dup;
 }
 
-function openGitEdit(r) {
+function openGitEdit(r, link) {
   editingRepo = r || null;
   $('#gTitleHead').textContent = r ? 'Edit git' : 'Add a git';
   $('#gSave').textContent = r ? 'Save changes' : 'Save git';
   $('#gJar').innerHTML = lib.repoJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
-  $('#gUrl').value = r ? repoUrl(r.owner, r.repo) : '';
+  $('#gUrl').value = r ? repoUrl(r.owner, r.repo) : (link || '');
   $('#gTitle').value = r ? r.title : '';
   $('#gDesc').value = r ? r.description : '';
   $('#gNote').value = r ? r.note : '';
@@ -482,10 +533,11 @@ function openGitEdit(r) {
   gFound = r ? { owner: r.owner, repo: r.repo, stars: r.stars, language: r.language, pushedAt: r.pushedAt } : null;
   gAuto = { title: null, desc: null }; gToken++; clearTimeout(gTimer); gTimer = null;
   setLookup(r ? '' : 'Paste a link and the title and description fill in by themselves.'); renderGMeta();
-  $('#gDup').hidden = true;
+  $('#gDup').hidden = true; $('#gSiteOffer').hidden = true;
   ['#fgUrl', '#fgTitle'].forEach(f => $(f).classList.remove('invalid'));
   ['#gUrl', '#gTitle'].forEach(f => $(f).removeAttribute('aria-invalid'));
-  openOverlay('#gitEditOverlay', '#gUrl');
+  openOverlay('#gitEditOverlay', link ? '#gTitle' : '#gUrl');
+  if (link) lookup();
 }
 
 function lookup() {
@@ -493,6 +545,7 @@ function lookup() {
   const text = $('#gUrl').value.trim(), token = ++gToken;
   const p = parseRepoUrl(text);
   showDup(text);
+  $('#gSiteOffer').hidden = !!p || !normalizeSiteUrl(text) || !/[./]/.test(text);
   if (!text) { setLookup(''); return Promise.resolve(); }
   if (!p) { gFound = null; renderGMeta(); setLookup('That doesn’t look like a GitHub repo link yet.', 'warn'); return Promise.resolve(); }
   if (!gFound || !sameRepo(gFound, p)) { gFound = { owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 }; renderGMeta(); }
@@ -541,12 +594,210 @@ $('#gvDelYes').addEventListener('click', () => {
   currentRepo = null; lastFocus = null; persist(); closeOverlays(); render(); $('#q').focus(); toast('Git deleted');
 });
 
+/* ---------- websites ---------- */
+let currentSite = null;  /* website open in the view dialog */
+let editingSite = null;  /* website in the edit dialog (null = new) */
+let sFound = null;       /* pictures known for the link in the box: { url, icon, image } */
+let sAuto = { title: null, desc: null };
+let sToken = 0, sTimer = null, sPending = Promise.resolve(), sAgainInfo = null;
+const siteFormOpen = () => $('#siteEditOverlay').classList.contains('open');
+
+function useSite(s) { s.lastUsed = Date.now(); persist(); }
+function goSite(s) { api.openSite(s.url); useSite(s); toast('Opening ' + siteDomain(s.url) + ' in your browser'); }
+function copySiteLink(s, btn) { return copyText(s.url, 'Link copied', btn).then(ok => { if (ok) { useSite(s); renderSide(); } }); }
+
+function openSiteView(s) {
+  currentSite = s;
+  const j = sjar(s.jarId);
+  $('#svTag').textContent = j.name; $('#svTag').className = 'tag c-' + j.color;
+  $('#svTitle').textContent = s.title;
+  $('#svUrl').textContent = s.url;
+  $('#svPic').innerHTML = s.image ? `<img class="site-img" src="${imgUrl(s.image)}" alt="">` : ''; $('#svPic').hidden = !s.image;
+  $('#svDesc').textContent = s.description; $('#svDesc').hidden = !s.description;
+  $('#svNote').textContent = s.note; $('#svNoteBox').hidden = !s.note;
+  $('#svDelZone').hidden = true;
+  openOverlay('#siteViewOverlay', '#svOpen');
+}
+
+function setSLookup(msg, kind) { const el = $('#sLookup'); el.textContent = msg || ''; el.className = 'hint lookup' + (kind ? ' ' + kind : ''); }
+function renderSPics() {
+  const f = sFound || {};
+  $('#sPic').innerHTML = f.image ? `<img class="site-img" src="${imgUrl(f.image)}" alt="">` : ''; $('#sPic').hidden = !f.image;
+  $('#sIcon').innerHTML = f.icon ? `<img class="site-img" src="${imgUrl(f.icon)}" alt="">` : svg('globe');
+}
+function sFillAuto(sel, key, val) {
+  const el = $(sel);
+  if (el.value.trim() && el.value !== sAuto[key]) return; /* the user typed here: leave it */
+  el.value = val; sAuto[key] = val;
+  if (sel === '#sTitle' && val) { $('#fsTitle').classList.remove('invalid'); el.removeAttribute('aria-invalid'); }
+}
+function showSiteDup(text) {
+  const url = normalizeSiteUrl(text);
+  const dup = url && lib.sites.find(x => x !== editingSite && isSameSite(x.url, url));
+  $('#sDup').hidden = !dup;
+  if (dup) { $('#sDupText').textContent = `Already in your library, in “${sjar(dup.jarId).name}”.`; $('#sDupOpen').dataset.id = dup.id; }
+  return dup;
+}
+
+/* link: optional, fills the link box and looks it up right away (smart Add, "save it as a website instead") */
+function openSiteEdit(s, link) {
+  editingSite = s || null;
+  $('#sTitleHead').textContent = s ? 'Edit website' : 'Add a website';
+  $('#sSave').textContent = s ? 'Save changes' : 'Save website';
+  $('#sJar').innerHTML = lib.siteJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
+  $('#sUrl').value = s ? s.url : (link || '');
+  $('#sTitle').value = s ? s.title : '';
+  $('#sDesc').value = s ? s.description : '';
+  $('#sNote').value = s ? s.note : '';
+  $('#sJar').value = s ? s.jarId : (isSites() && view.type === 'jar' ? view.id : lib.siteJars[0].id);
+  sFound = s ? { url: s.url, icon: s.icon, image: s.image } : null;
+  sAuto = { title: null, desc: null }; sAgainInfo = null; sToken++; clearTimeout(sTimer); sTimer = null; sPending = Promise.resolve();
+  setSLookup(s ? '' : 'Paste a link and the title, description and pictures fill in by themselves.'); renderSPics();
+  $('#sAgain').hidden = !s;
+  ['#sDup', '#sGitOffer', '#sAgainZone'].forEach(x => { $(x).hidden = true; });
+  ['#fsUrl', '#fsTitle'].forEach(f => $(f).classList.remove('invalid'));
+  ['#sUrl', '#sTitle'].forEach(f => $(f).removeAttribute('aria-invalid'));
+  openOverlay('#siteEditOverlay', link ? '#sTitle' : '#sUrl');
+  if (link) siteLookup(false);
+}
+
+/* again = "Look up again" on a saved site: asks before replacing the title and description */
+function siteLookup(again) {
+  clearTimeout(sTimer); sTimer = null;
+  const text = $('#sUrl').value.trim(), token = ++sToken;
+  const url = normalizeSiteUrl(text);
+  $('#sGitOffer').hidden = !parseRepoUrl(text);
+  $('#sAgainZone').hidden = true;
+  showSiteDup(text);
+  if (!text) { setSLookup(''); sPending = Promise.resolve(); return sPending; }
+  if (!url) { setSLookup('That doesn’t look like a web link yet.', 'warn'); sPending = Promise.resolve(); return sPending; }
+  if (sFound && !isSameSite(sFound.url, url)) { sFound = null; renderSPics(); }
+  setSLookup('Looking it up…', 'busy');
+  sPending = api.siteInfo(text).then(res => {
+    if (token !== sToken || !siteFormOpen()) return; /* an older lookup, or the dialog closed */
+    if (res && res.ok) {
+      const i = res.info, old = sFound || {};
+      sFound = { url, icon: i.icon || old.icon || '', image: i.image || old.image || '' };
+      if (again && !i.empty) {
+        const t = $('#sTitle').value.trim(), d = $('#sDesc').value.trim();
+        if ((t && t !== i.title) || (d && i.description && d !== i.description)) { sAgainInfo = i; $('#sAgainZone').hidden = false; $('#sAgainUse').focus(); }
+        else { $('#sTitle').value = i.title || t; $('#sDesc').value = i.description || d; }
+      } else if (!again) { sFillAuto('#sTitle', 'title', i.title); sFillAuto('#sDesc', 'desc', i.description); }
+      setSLookup(i.empty ? 'This site didn’t share its details. Type a title if you like.' : 'Found it', i.empty ? 'warn' : 'ok');
+    } else {
+      if (!again) sFillAuto('#sTitle', 'title', siteDomain(url));
+      setSLookup((res && res.error) || 'Couldn’t look it up. You can type the title yourself.', 'warn');
+    }
+    renderSPics();
+  }, () => { if (token === sToken) setSLookup('Couldn’t look it up. You can type the title yourself.', 'warn'); });
+  return sPending;
+}
+
+$('#siteForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (sTimer) siteLookup(false);  /* typed and pressed Enter at once: look it up first */
+  await sPending;
+  if (!siteFormOpen()) return;
+  const url = normalizeSiteUrl($('#sUrl').value);
+  $('#fsUrl').classList.toggle('invalid', !url); $('#sUrl').setAttribute('aria-invalid', !url);
+  if (!url) { $('#sUrl').focus(); return; }
+  const title = $('#sTitle').value.trim();
+  $('#fsTitle').classList.toggle('invalid', !title); $('#sTitle').setAttribute('aria-invalid', !title);
+  if (!title) { $('#sTitle').focus(); return; }
+  if (showSiteDup(url)) { $('#sDupOpen').focus(); return; }
+  const pics = sFound && isSameSite(sFound.url, url) ? sFound : { icon: '', image: '' };
+  const fields = { url, title, description: $('#sDesc').value.trim(), note: $('#sNote').value.trim(), jarId: $('#sJar').value, icon: pics.icon || '', image: pics.image || '', needsInfo: false };
+  if (editingSite) { Object.assign(editingSite, fields); toast('Changes saved'); }
+  else { lib.sites.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); toast('Website saved'); }
+  persist(); closeOverlays(); render();
+});
+$('#sDupOpen').addEventListener('click', () => { const s = siteById($('#sDupOpen').dataset.id); if (s) { closeOverlays(); openSiteView(s); } });
+$('#sAgain').addEventListener('click', () => siteLookup(true));
+$('#sAgainKeep').addEventListener('click', () => { $('#sAgainZone').hidden = true; sAgainInfo = null; $('#sAgain').focus(); });
+$('#sAgainUse').addEventListener('click', () => {
+  const i = sAgainInfo; if (!i) return;
+  $('#sTitle').value = i.title || $('#sTitle').value; if (i.description) $('#sDesc').value = i.description;
+  $('#sAgainZone').hidden = true; sAgainInfo = null; $('#sTitle').focus();
+});
+/* a GitHub repo pasted as a website, or a website pasted as a git: move it to the right form */
+$('#sToGit').addEventListener('click', () => { const link = $('#sUrl').value.trim(); closeOverlays(); setSection('gits'); openGitEdit(null, link); });
+$('#gToSite').addEventListener('click', () => { const link = $('#gUrl').value.trim(); closeOverlays(); setSection('sites'); openSiteEdit(null, link); });
+
+$('#svDelete').addEventListener('click', () => { $('#svDelZone').hidden = false; $('#svDelNo').focus(); });
+$('#svDelNo').addEventListener('click', () => { $('#svDelZone').hidden = true; $('#svDelete').focus(); });
+$('#svDelYes').addEventListener('click', () => {
+  if (!currentSite) return;
+  lib.sites = lib.sites.filter(s => s !== currentSite);
+  currentSite = null; lastFocus = null; persist(); closeOverlays(); render(); $('#q').focus(); toast('Website deleted');
+});
+
 function setSection(s) { if (s === section) return; section = s; view = { type: 'all', id: null }; $('#q').value = ''; render(); }
+
+/* ---------- the one Add button ---------- */
+let copiedLink = null, menuToken = 0;
+const addMenuOpen = () => !$('#addMenu').hidden;
+const menuItems = () => $$('#addMenu [role=menuitem]').filter(b => !b.hidden);
+async function openAddMenu() {
+  if (addMenuOpen()) return;
+  const token = ++menuToken;
+  copiedLink = null; $('#addCopied').hidden = true;
+  $('#addMenu').hidden = false; $('#addBtn').setAttribute('aria-expanded', 'true');
+  const cur = { prompts: 'prompt', gits: 'git', sites: 'site' }[section];
+  $(`#addMenu [data-add="${cur}"]`).focus();
+  /* a link on the clipboard is offered on top (it never replaces 1/2/3) */
+  let link = null;
+  try { link = await api.clipboardLink(); } catch (e) { /* clipboard busy: no offer */ }
+  if (token !== menuToken || !addMenuOpen() || !link) return;
+  copiedLink = link;
+  const isRepo = !!parseRepoUrl(link);
+  $('#addCopiedText').textContent = siteDomain(link) + (isRepo ? ' · Git' : ' · Website');
+  $('#addCopied').hidden = false;
+  if (document.activeElement === $(`#addMenu [data-add="${cur}"]`)) $('#addCopied').focus();
+}
+function closeAddMenu(focusBtn) {
+  menuToken++;
+  if (!addMenuOpen()) return;
+  $('#addMenu').hidden = true; $('#addBtn').setAttribute('aria-expanded', 'false');
+  if (focusBtn) $('#addBtn').focus();
+}
+function pickAdd(kind) {
+  const link = copiedLink;
+  closeAddMenu(false);
+  if (kind === 'prompt') { setSection('prompts'); openEdit(null); }
+  else if (kind === 'git') { setSection('gits'); openGitEdit(null); }
+  else if (kind === 'site') { setSection('sites'); openSiteEdit(null); }
+  else if (kind === 'copied' && link) {
+    if (parseRepoUrl(link)) { setSection('gits'); openGitEdit(null, link); }
+    else { setSection('sites'); openSiteEdit(null, link); }
+  }
+}
+/* the empty-jar button goes straight to the form of the section on screen */
+function addHere() { if (isGits()) openGitEdit(null); else if (isSites()) openSiteEdit(null); else openEdit(null); }
+$('#addMenu').addEventListener('keydown', e => {
+  const items = menuItems(), i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
+  else if (e.key === '1' || e.key === '2' || e.key === '3') { e.preventDefault(); pickAdd(['prompt', 'git', 'site'][Number(e.key) - 1]); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeAddMenu(true); }
+  else if (e.key === 'Tab') closeAddMenu(false);
+});
+$('#addMenu').addEventListener('focusout', e => { if (!e.relatedTarget || !$('.add-wrap').contains(e.relatedTarget)) setTimeout(() => { if (!$('.add-wrap').contains(document.activeElement)) closeAddMenu(false); }, 0); });
 
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const t = e.target;
-  const sec = t.closest('[data-section]'); if (sec) { setSection(sec.dataset.section); return; }
+  if (t.closest('#addBtn')) { if (addMenuOpen()) closeAddMenu(true); else openAddMenu(); return; }
+  const ad = t.closest('[data-add]'); if (ad) { pickAdd(ad.dataset.add); return; }
+  if (t.closest('#addCopied')) { pickAdd('copied'); return; }
+  if (addMenuOpen() && !t.closest('#addMenu')) closeAddMenu(false);
+  const sc = t.closest('[data-section]'); if (sc) { setSection(sc.dataset.section); return; }
+  const ss = t.closest('[data-sstar]'); if (ss) { const s = siteById(ss.dataset.sstar); if (s) { s.fav = !s.fav; persist(); render(); toast(s.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
+  const sg = t.closest('[data-sgo]'); if (sg) { const s = siteById(sg.dataset.sgo); if (s) { goSite(s); renderSide(); } return; }
+  const sl = t.closest('[data-slink]'); if (sl) { const s = siteById(sl.dataset.slink); if (s) copySiteLink(s, sl); return; }
+  const so2 = t.closest('[data-sopen]'); if (so2) { const s = siteById(so2.dataset.sopen); if (s) openSiteView(s); return; }
+  if (t.closest('#svOpen')) { if (currentSite) { goSite(currentSite); render(); } return; }
+  if (t.closest('#svLink')) { if (currentSite) copySiteLink(currentSite); return; }
+  if (t.closest('#svEdit')) { const s = currentSite; closeOverlays(); openSiteEdit(s); return; }
   const rs = t.closest('[data-rstar]'); if (rs) { const r = repoById(rs.dataset.rstar); if (r) { r.fav = !r.fav; persist(); render(); toast(r.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
   const rg = t.closest('[data-rgo]'); if (rg) { const r = repoById(rg.dataset.rgo); if (r) { goRepo(r); renderSide(); } return; }
   const rl = t.closest('[data-rlink]'); if (rl) { const r = repoById(rl.dataset.rlink); if (r) copyRepoLink(r, rl); return; }
@@ -565,7 +816,7 @@ document.addEventListener('click', e => {
   const c = t.closest('[data-copy]'); if (c) { const p = promptById(c.dataset.copy); if (p) copyText(p.text, null, c).then(ok => { if (ok) { markUsed(p); renderSide(); } }); return; }
   const o = t.closest('[data-open],[data-fill]'); if (o) { const p = promptById(o.dataset.open || o.dataset.fill); if (p) openView(p); return; }
   if (t.closest('[data-close]') || (t.classList.contains('overlay') && downOn === t)) { closeOverlays(); return; }
-  if (t.closest('#addBtn') || t.closest('#emptyAdd')) { if (isGits()) openGitEdit(null); else openEdit(null); return; }
+  if (t.closest('#emptyAdd')) { addHere(); return; }
   if (t.closest('#clearQ')) { $('#q').value = ''; renderMain(); $('#q').focus(); return; }
   const so = t.closest('[data-sort]'); if (so) { sort = so.dataset.sort; $$('[data-sort]').forEach(b => b.setAttribute('aria-pressed', b === so)); renderMain(); return; }
   if (t.closest('#vCopy')) {
@@ -590,11 +841,13 @@ document.addEventListener('input', e => {
   if (t.id === 'jName') { $('#fJarName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
   if (t.id === 'gUrl') { $('#fgUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); clearTimeout(gTimer); gTimer = setTimeout(lookup, 400); }
   if (t.id === 'gTitle') { $('#fgTitle').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
+  if (t.id === 'sUrl') { $('#fsUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); clearTimeout(sTimer); sTimer = setTimeout(() => siteLookup(false), 500); }
+  if (t.id === 'sTitle') { $('#fsTitle').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
 });
 document.addEventListener('keydown', e => {
   const open = document.querySelector('.overlay.open');
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !open) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !open) { e.preventDefault(); if (isGits()) openGitEdit(null); else openEdit(null); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !open) { e.preventDefault(); openAddMenu(); }
   if (e.key === 'Escape' && open) { e.preventDefault(); closeOverlays(); }
   if (e.key === 'Enter' && open && open.id === 'viewOverlay' && e.target.dataset && e.target.dataset.blank !== undefined) { e.preventDefault(); $('#vCopy').click(); }
   if (e.key === 'Tab' && open) {
@@ -607,10 +860,10 @@ document.addEventListener('keydown', e => {
 api.onMenu(cmd => {
   const open = document.querySelector('.overlay.open');
   /* never throw away a half-typed prompt or jar, or interrupt a question */
-  if (open && ['editOverlay', 'jarOverlay', 'askOverlay', 'gitEditOverlay'].includes(open.id) && cmd !== 'backup') return;
+  if (open && ['editOverlay', 'jarOverlay', 'askOverlay', 'gitEditOverlay', 'siteEditOverlay', 'importOverlay'].includes(open.id) && cmd !== 'backup') return;
   if (open && cmd !== 'backup') closeOverlays();
-  if (cmd === 'add') { setSection('prompts'); openEdit(null); }
-  else if (cmd === 'add-git') { setSection('gits'); openGitEdit(null); }
+  if (cmd === 'add-menu') openAddMenu();
+  else if (cmd === 'import-bookmarks') { setSection('sites'); openImport(); }
   else if (cmd === 'backup') backup();
   else if (cmd === 'restore') restore();
 });
@@ -620,7 +873,7 @@ api.onMenu(cmd => {
   try {
     const r = await api.load();
     if (r.library) lib = r.library;
-    else { readOnly = true; lib = { app: 'promptjar', version: 1, jars: [{ id: 'none', name: 'Your prompts', color: 'peach', icon: 'star' }], prompts: [], repoJars: [{ id: 'none-g', name: 'Your gits', color: 'sky', icon: 'code' }], repos: [] }; $('#noticeOk').hidden = true; }
+    else { readOnly = true; lib = { app: 'promptjar', version: 1, jars: [{ id: 'none', name: 'Your prompts', color: 'peach', icon: 'star' }], prompts: [], repoJars: [{ id: 'none-g', name: 'Your gits', color: 'sky', icon: 'code' }], repos: [], siteJars: [{ id: 'none-s', name: 'Your websites', color: 'pink', icon: 'heart' }], sites: [] }; $('#noticeOk').hidden = true; }
     if (r.notice) { $('#noticeText').textContent = r.notice; $('#notice').hidden = false; }
   } catch (e) {
     $('#noticeText').textContent = 'PromptJar couldn’t load your prompts (' + e + ').'; $('#notice').hidden = false;

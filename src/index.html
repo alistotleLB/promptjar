@@ -17,11 +17,16 @@
     <div class="section-switch" role="group" aria-label="Section">
       <button data-section="prompts" aria-pressed="true">Prompts</button>
       <button data-section="gits" aria-pressed="false">Gits</button>
+      <button data-section="sites" aria-pressed="false">Websites</button>
     </div>
     <nav class="nav" id="views" aria-label="Views"></nav>
     <div>
       <h2 id="jarsHeading">Your jars</h2>
       <nav class="nav" id="jars" aria-labelledby="jarsHeading"></nav>
+    </div>
+    <div class="site-tools" id="siteTools" hidden>
+      <button class="nav-btn" id="importBtn"><span class="swatch c-sand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg></span><span class="label">Import bookmarks</span></button>
+      <div class="fill-status" id="fillStatus" role="status" hidden><span id="fillText"></span> <button class="inline-link" id="fillPause">Pause</button></div>
     </div>
     <div class="side-foot">
       <div class="row">
@@ -37,11 +42,19 @@
     <div class="topbar">
       <label class="search">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <span class="sr-only">Search prompts and gits</span>
-        <input id="q" type="search" placeholder="Search all your prompts and gits" autocomplete="off" spellcheck="false">
+        <span class="sr-only">Search everything</span>
+        <input id="q" type="search" placeholder="Search everything" autocomplete="off" spellcheck="false">
         <span class="kbd" aria-hidden="true">Ctrl K</span>
       </label>
-      <button class="btn btn-orange" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="addLabel">Add a prompt</span></button>
+      <div class="add-wrap">
+        <button class="btn btn-orange" id="addBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="add-menu" id="addMenu" role="menu" aria-label="Add" hidden>
+          <button role="menuitem" class="add-copied" id="addCopied" hidden><span class="add-key" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><span><b>Save copied link</b><small id="addCopiedText"></small></span></button>
+          <button role="menuitem" data-add="prompt"><span class="add-key" aria-hidden="true">1</span><span><b>Prompt</b><small>Text you copy into an AI</small></span></button>
+          <button role="menuitem" data-add="git"><span class="add-key" aria-hidden="true">2</span><span><b>Git</b><small>A GitHub repo link</small></span></button>
+          <button role="menuitem" data-add="site"><span class="add-key" aria-hidden="true">3</span><span><b>Website</b><small>Any web link</small></span></button>
+        </div>
+      </div>
     </div>
 
     <div class="head">
@@ -158,6 +171,7 @@
     <div class="fields">
       <div class="field" id="fgUrl"><label for="gUrl">GitHub link</label><input id="gUrl" maxlength="500" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" aria-describedby="gLookup gUrlErr"><span class="hint lookup" id="gLookup" role="status" aria-live="polite"></span><span class="err" id="gUrlErr">Paste a GitHub repo link, like https://github.com/owner/repo.</span></div>
       <p class="dup" id="gDup" hidden><span id="gDupText"></span> <button type="button" class="inline-link" id="gDupOpen">Open it</button></p>
+      <p class="dup" id="gSiteOffer" hidden>This isn’t a GitHub repo link. <button type="button" class="inline-link" id="gToSite">Save it as a website instead</button></p>
       <div class="field" id="fgTitle"><label for="gTitle">Title</label><input id="gTitle" maxlength="120" placeholder="Filled in from GitHub" aria-describedby="gTitleErr"><span class="err" id="gTitleErr">Give it a title.</span></div>
       <div class="field"><label for="gDesc">Description</label><textarea id="gDesc" class="short" maxlength="300" placeholder="Filled in from GitHub"></textarea><span class="meta" id="gMeta" hidden></span></div>
       <div class="field"><label for="gJar">Jar</label><select id="gJar"></select></div>
@@ -166,6 +180,58 @@
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" class="btn btn-orange" id="gSave">Save git</button>
+    </div>
+  </form>
+</div>
+
+<!-- view a website -->
+<div class="overlay" id="siteViewOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="svTitle">
+    <div class="modal-head">
+      <div><span class="tag" id="svTag"></span><h2 id="svTitle"></h2><p class="repo-path" id="svUrl"></p></div>
+      <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="site-big" id="svPic" hidden></div>
+    <p class="desc site-desc" id="svDesc" hidden></p>
+    <div class="note-box" id="svNoteBox"><h3>My note</h3><p id="svNote"></p></div>
+    <div class="confirm-zone" id="svDelZone" hidden>
+      <p>Delete this website from your library? This can’t be undone.</p>
+      <div class="modal-actions"><button class="btn btn-ghost" id="svDelNo">Keep it</button><button class="btn btn-danger" id="svDelYes">Delete website</button></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-link" id="svDelete">Delete</button>
+      <button class="btn btn-ghost" id="svEdit">Edit</button>
+      <button class="btn btn-ghost" id="svLink">Copy link</button>
+      <button class="btn btn-ink" id="svOpen">Open</button>
+    </div>
+  </div>
+</div>
+
+<!-- add or edit a website -->
+<div class="overlay" id="siteEditOverlay">
+  <form class="modal" role="dialog" aria-modal="true" aria-labelledby="sTitleHead" id="siteForm" novalidate>
+    <div class="modal-head">
+      <h2 id="sTitleHead">Add a website</h2>
+      <button type="button" class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="fields">
+      <div class="field" id="fsUrl"><label for="sUrl">Link</label><input id="sUrl" maxlength="2000" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="sLookup sUrlErr"><span class="hint lookup" id="sLookup" role="status" aria-live="polite"></span><span class="err" id="sUrlErr">Paste a web link, like https://example.com.</span></div>
+      <p class="dup" id="sDup" hidden><span id="sDupText"></span> <button type="button" class="inline-link" id="sDupOpen">Open it</button></p>
+      <p class="dup" id="sGitOffer" hidden>This is a GitHub repo. <button type="button" class="inline-link" id="sToGit">Save it as a git instead</button></p>
+      <div class="site-big small" id="sPic" hidden></div>
+      <div class="field" id="fsTitle"><label for="sTitle">Title</label><div class="with-icon"><span class="site-icon-slot" id="sIcon"></span><input id="sTitle" maxlength="120" placeholder="Filled in from the site" aria-describedby="sTitleErr"></div><span class="err" id="sTitleErr">Give it a title.</span></div>
+      <div class="field"><label for="sDesc">Description</label><textarea id="sDesc" class="short" maxlength="300" placeholder="Filled in from the site"></textarea></div>
+      <div class="confirm-zone" id="sAgainZone" hidden>
+        <p>New details found. Replace your title and description with them?</p>
+        <div class="modal-actions"><button type="button" class="btn btn-ghost" id="sAgainKeep">Keep mine</button><button type="button" class="btn btn-orange" id="sAgainUse">Replace</button></div>
+      </div>
+      <div class="field"><label for="sJar">Jar</label><select id="sJar"></select></div>
+      <div class="field"><label for="sNote">My note <span class="optional">(optional)</span></label><textarea id="sNote" class="short" maxlength="2000" placeholder="Why you saved it, or what you’d use it for"></textarea></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn-link plain" id="sAgain" hidden>Look up again</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button type="submit" class="btn btn-orange" id="sSave">Save website</button>
     </div>
   </form>
 </div>
@@ -183,6 +249,7 @@
 
 <script src="blanks.js"></script>
 <script src="repolink.js"></script>
+<script src="sitelink.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

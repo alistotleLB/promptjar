@@ -145,8 +145,8 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'File', submenu: [
       /* Ctrl+N is handled by the page itself (it knows when a dialog is open); registerAccelerator:false only shows the label */
-      { label: 'Add a prompt', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => send('pj:menu', 'add') },
-      { label: 'Add a git', click: () => send('pj:menu', 'add-git') },
+      { label: 'Add…', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => send('pj:menu', 'add-menu') },
+      { label: 'Import bookmarks…', click: () => send('pj:menu', 'import-bookmarks') },
       { type: 'separator' },
       { label: 'Back up your library…', click: () => send('pj:menu', 'backup') },
       { label: 'Restore from a backup…', click: () => send('pj:menu', 'restore') },
