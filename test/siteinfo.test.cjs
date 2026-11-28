@@ -1,7 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
-const { readHead, isPrivateAddress, safeFetch, fetchSiteInfo } = require('../electron/siteinfo.cjs');
+const { readHead, isPrivateAddress, safeFetch, fetchSiteInfo, withDeadline } = require('../electron/siteinfo.cjs');
 
 let server, base;
 const PAGES = {
@@ -18,6 +18,9 @@ before(async () => {
     if (req.url === '/big') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>Big</title>' + 'x'.repeat(3 * 1024 * 1024)); return; }
     if (req.url === '/redir') { res.writeHead(302, { location: '/full' }); res.end(); return; }
     if (req.url === '/file.pdf') { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end('%PDF'); return; }
+    if (req.url === '/latin') { res.writeHead(200, { 'content-type': 'text/html; charset="iso-8859-1"' }); res.end(Buffer.from('<title>café</title>', 'latin1')); return; }
+    if (req.url === '/u16') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<meta charset="utf-16"><title>Plain page</title>'); return; }
+    if (req.url === '/a%zz.pdf') { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end('%PDF'); return; }
     if (req.url === '/gone') { res.writeHead(404, { 'content-type': 'text/html' }); res.end('nope'); return; }
     if (req.url === '/blocked') { res.writeHead(403, { 'content-type': 'text/html' }); res.end('robots go away'); return; }
     const p = PAGES[req.url];
@@ -98,4 +101,46 @@ test('local addresses are refused unless the test switch is on', async () => {
     const f = await safeFetch('http://public.example/', { lookup: fakeLookup, fetch: fakeFetch });
     assert.equal(f.ok, false); assert.match(f.error, /this computer or your local network/);
   } finally { process.env.PROMPTJAR_ALLOW_LOCAL_SITES = '1'; }
+});
+
+test('review #1: IPv4 hidden inside IPv6 (hex forms) is local too', () => {
+  for (const ip of ['::ffff:7f00:1', '::ffff:c0a8:101', '::7f00:1', '64:ff9b::7f00:1', '64:ff9b::a00:1', 'ff02::1', 'fec0::1', '[::ffff:7f00:1]'])
+    assert.equal(isPrivateAddress(ip), true, ip);
+  assert.equal(isPrivateAddress('::ffff:808:808'), false, 'mapped 8.8.8.8 is public');
+});
+
+test('review #1: a bracketed mapped address in the link is refused', async () => {
+  delete process.env.PROMPTJAR_ALLOW_LOCAL_SITES;
+  try {
+    const r = await fetchSiteInfo(base.replace('127.0.0.1', '[::ffff:127.0.0.1]') + '/full');
+    assert.equal(r.ok, false); assert.match(r.error, /this computer or your local network/);
+  } finally { process.env.PROMPTJAR_ALLOW_LOCAL_SITES = '1'; }
+});
+
+test('review #2: the address is checked when connecting, so a name that changes its answer is refused', async () => {
+  delete process.env.PROMPTJAR_ALLOW_LOCAL_SITES;
+  try {
+    let calls = 0;
+    const lookup = async () => (++calls === 1 ? [{ address: '93.184.216.34', family: 4 }] : [{ address: '127.0.0.1', family: 4 }]);
+    const port = new URL(base).port;
+    const r = await safeFetch('http://rebind.test:' + port + '/full', { lookup });
+    assert.equal(r.ok, false); assert.match(r.error, /this computer or your local network/);
+  } finally { process.env.PROMPTJAR_ALLOW_LOCAL_SITES = '1'; }
+});
+
+test('review #3: withDeadline gives the fallback when the work is too slow', async () => {
+  const slow = new Promise(r => setTimeout(() => r('late'), 500));
+  assert.equal(await withDeadline(slow, 50, 'fallback'), 'fallback');
+  assert.equal(await withDeadline(Promise.resolve('quick'), 50, 'fallback'), 'quick');
+  assert.equal(await withDeadline(Promise.reject(new Error('x')), 50, 'fallback'), 'fallback');
+});
+
+test('review #4: a quoted charset is read; utf-16 in a meta tag is read as utf-8', async () => {
+  assert.equal((await fetchSiteInfo(base + '/latin')).info.title, 'café');
+  assert.equal((await fetchSiteInfo(base + '/u16')).info.title, 'Plain page');
+});
+
+test('review #6: a stray % in a file link does not break the lookup', async () => {
+  const r = await fetchSiteInfo(base + '/a%zz.pdf');
+  assert.equal(r.ok, true); assert.equal(r.info.title, 'a%zz.pdf');
 });

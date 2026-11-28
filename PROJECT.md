@@ -4,7 +4,7 @@ Read this before doing anything. Claude updates it at the end of every session.
 Repo: https://github.com/alistotleLB/promptjar (PRIVATE)
 
 ## One sentence
-A pretty, easy-to-use desktop library for saving prompts in colored "jars" and copying them in one click.
+A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
 Works:   PromptJar 0.2.0 desktop app (Electron). Prompts: jars, search, favorites, recently used, {blanks} fill-in + copy,
@@ -26,6 +26,9 @@ Next:    Ali brings the next feature.
 "I want to add a Gits section. Basically a library of Git repositories. When adding a git, I want to be able to add it to a category, just like the prompts. I want the entry to allow me to paste a Github repo link, and then it automatically populates a title and a brief description." - Ali, 2026-11-28
 "I want to use it for public repos .. to create a library for my future reference. For your idea suggestions, implement: 1, 2, 3, 5" - Ali, 2026-11-28
 "build it .. also, amek sure that the search bar is universal." - Ali, 2026-11-28
+"I want to add a websites section. Basically a library of website  URLs. When adding a link, I want to be able to add it to a category, just like the prompts/gits. I want the entry to allow me to paste a link, and then it automatically populates a title and a brief description." - Ali, 2026-11-28
+"Also, change the "Add prompt" and "add git" buttons into one universal Add button. Inside it, it gives me the different item options "Prompt, Git, Website"" - Ali, 2026-11-28
+"1, 2, 3, 4, 5, 7" / "I agree with your picks." / "Build it" - Ali, 2026-11-28
 Claude's reading: Option A = folders (jars) in a sidebar, prompt cards on the right, in the screenshot's style.
 
 ## What matters most
@@ -36,6 +39,7 @@ In: jars, prompt cards, search, favorites, recently used, one-click copy, {blank
     Gits: public GitHub repos with auto-filled details, git jars, My note, open/copy link/copy clone, favorites, recent.
 Out (for now): accounts, sharing, sync, AI features, phone version. Gits: private repos, GitHub sign-in, status tags,
     refresh button, README preview (ideas 4, 6, 7 not picked), sites other than GitHub.
+    Websites: dead-link check (idea 6 not picked), sites needing a login, Firefox bookmarks, exporting to browsers.
 
 ## Decisions and why
 - Layout: Option A (sidebar of jars + card grid). Why: Ali picked it.
@@ -50,6 +54,14 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
 - Lookup fills title/description only while those boxes are empty or still hold the last auto text. Why: never overwrite what Ali typed.
 - The same repo can't be saved twice (case-insensitive owner/repo); the form offers to open the existing one.
 - Universal search: any text in the search box searches all prompts and all gits, grouped Prompts/Gits (current section first). Clicking a view, jar or section clears the search. Why: Ali's N-010; clearing so a click visibly does something (Claude's call).
+- Websites (0.3.0) in the same library.json (siteJars, sites); own starter jars Tools / Inspiration / Learning (Claude's call).
+- Website details read from the page's <head> in main (no hidden browser, no site code run). Lookups refuse this computer and the local network, checked after DNS and on every redirect. PROMPTJAR_ALLOW_LOCAL_SITES=1 is for tests only.
+- Website pictures saved once into Documents\PromptJar\site-images (icon 64 px PNG, preview 480 px JPEG), shown through a read-only pjimg:// scheme. Never inside library.json (it is rewritten on every save and copied daily). Why: Ali agreed to "save a copy on your PC".
+- Unused pictures go to site-images\unused and are deleted after 30 days, so older copies of the library keep theirs for a month (Claude's call).
+- Backups carry the pictures (base64); restore limit 500 MB; restore only adds pictures, after "Replace library" (Claude's call).
+- Saved link = what Ali pasted, with https:// added and tracking bits (utm_, fbclid, gclid) removed. Duplicates are spotted with a looser key (no www, no trailing slash). A redirect target is not saved (could be a login page). (Claude's call.)
+- One Add button with a menu Prompt / Git / Website (keys 1/2/3, Ctrl+N). A link on the clipboard is offered on top as "Save copied link" instead of jumping straight to the form, so it never gets in the way of adding a prompt (Claude's call, changed from the idea as worded). Only clipboard text starting with http(s):// or www. counts.
+- Bookmark import reads Chrome/Edge bookmark files directly (read-only), folders become jars, details fill in one site about every second; sites waiting carry needsInfo so it resumes after a restart. Bookmark names are never replaced. (Ali agreed.)
 - Repo private. Why: Ali's choice. Consequence: the built-in updater can't see releases until the repo is public.
 
 ## How to build and run
@@ -64,6 +76,9 @@ Icon:    `npm run icon` -> build/icon.png
 - `node --test test/` fails on Windows -> use the glob `node --test "test/*.test.cjs"`.
 - Rust and the MSVC C++ build tools are NOT installed on this PC (relevant only if Tauri is ever revisited).
 - Desktop tests use the real OS clipboard; the copy test restores Ali's clipboard afterwards.
+- Electron 45: `clipboard.readText()` in main returns a promise -> `await` it (found 2026-11-28, broke smart Add until fixed).
+- The page's CSP blocks inline `style=` attributes, even CSS variables -> use classes.
+- Python `open(p,'w')` on Windows writes CRLF -> use `io.open(..., newline='')`; .gitattributes normalizes to LF anyway.
 - Long `python - <<'EOF'` heredocs with curly quotes/apostrophes fail in the Bash tool ("unexpected EOF") -> write the script to the scratchpad and run it, or use Edit.
 
 ## Ground rules
@@ -79,6 +94,7 @@ Storage: build output in release/ (git-ignored).
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
 | Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
 | Gits | Ali: C3 | works on his PC | Ali | PASS 2026-11-28 ("All work") |
+| Websites | Ali: C4 | works on his PC | Ali | not run |
 | Packaged real lookup | script: release/win-unpacked/PromptJar.exe looks up openai/whisper | found + saved | Claude | PASS 2026-11-28 |
 
 ### Ali's checklists
@@ -100,15 +116,23 @@ Storage: build output in release/ (git-ignored).
 | N-010 | 2026-11-28 | "also, amek sure that the search bar is universal." | done 2026-11-28. guessed: universal = one search over prompts and gits together |
 | N-007 | 2026-11-26 | "2- Add an optional description section that is editable from the edit page, and is visible on the expanded prompt view unter the prompt title." | done 2026-11-26. Claude's calls: max 300 characters, included in search, not shown on cards. |
 
+| N-011 | 2026-11-28 | "I want to add a websites section. Basically a library of website  URLs. When adding a link, I want to be able to add it to a category, just like the prompts/gits. I want the entry to allow me to paste a link, and then it automatically populates a title and a brief description. let me know if you have more ideas to make this feature more useful." | built 2026-11-28, waiting on C4 |
+| N-012 | 2026-11-28 | "Also, change the "Add prompt" and "add git" buttons into one universal Add button. Inside it, it gives me the different item options "Prompt, Git, Website"" | built 2026-11-28, waiting on C4 |
+| N-013 | 2026-11-28 | "1, 2, 3, 4, 5, 7" (icon, preview picture, open/copy/note, favorites/recent/search, smart Add, bookmark import) | built 2026-11-28. guessed: smart Add shows the copied link as the top menu item |
+| N-014 | 2026-11-28 | "I agree with your picks." (pictures saved on the PC; bookmark import by ticking folders) | built 2026-11-28 |
+
 ### Approved and locked     (changing these needs Ali's yes)
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
 - 2026-11-26 "Everything works great!": the mockup's look and behavior.
 - 2026-11-26 "Yes, Electron": platform.
 - 2026-11-26 "let's keep it private for now": repo visibility.
 - 2026-11-28 "build it": the Gits design in docs/superpowers/specs/2026-11-28-gits-design.md.
+- 2026-11-28 "Build it": the Websites + universal Add design in docs/superpowers/specs/2026-11-28-websites-design.md.
 
 ## Lessons
 - Recommended Tauri, then switched back to Electron after Ali mentioned ShotRef; Ali was confused. / cause: didn't check his other projects before recommending. / rule: before recommending a platform or tool, check Ali's other projects in My Software - Workspace for what he already uses and why.
+
+- A throwaway probe script set the clipboard to a test link, crashed before restoring it, and Ali's clipboard content was lost (cleared afterwards). / cause: restore wasn't in a finally block. / rule: any script that touches the real clipboard restores it in try/finally; prefer the tests' withClipboard helper.
 
 ## Handoff                   (replaced each session)
 STATE     PromptJar 0.2.0 with the Gits section and universal search, built, tested, C3 passed by Ali, committed and pushed.

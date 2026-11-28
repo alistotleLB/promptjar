@@ -124,9 +124,10 @@ ipcMain.handle('pj:site-info', async (e, text) => {
     const r = await siteinfo.fetchSiteInfo(url);
     if (!r.ok) return { ok: false, error: r.error, url };
     const i = r.info;
+    /* pictures get 8 s in all, so Save never waits long on a slow picture server (a late file is tidied away later) */
     const [icon, image] = await Promise.all([
-      siteimages.saveFirstIcon(IMAGES_DIR, i.iconUrls).catch(() => ''),
-      siteimages.saveImage(IMAGES_DIR, i.imageUrl, 'image').catch(() => ''),
+      siteinfo.withDeadline(siteimages.saveFirstIcon(IMAGES_DIR, i.iconUrls), 8000, ''),
+      siteinfo.withDeadline(siteimages.saveImage(IMAGES_DIR, i.imageUrl, 'image'), 8000, ''),
     ]);
     /* the saved link stays the one Ali gave (a redirect may be a login page) */
     return { ok: true, url, info: { title: i.title, description: i.description, icon, image, empty: !!i.empty } };
@@ -192,7 +193,8 @@ function hardenSession(ses) {
   /* the page gets no network; the updater's own requests (main process, GitHub only) pass */
   ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools|pjimg):/i.test(d.url) && !updater.allowsRequest(d) }));
   ses.protocol.handle('pjimg', async req => {
-    const name = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, ''));
+    let name = '';
+    try { name = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, '')); } catch (e) { return new Response('', { status: 404 }); }
     const p = siteimages.locate(IMAGES_DIR, name);
     if (!p) return new Response('', { status: 404 });
     try { return new Response(await fs.promises.readFile(p), { headers: { 'content-type': name.endsWith('.png') ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000' } }); }

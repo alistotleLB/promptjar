@@ -37,7 +37,7 @@ async function decode(buf) {
 /* download, shrink and keep one picture. -> its file name, or '' if it couldn't be used */
 async function saveImage(dir, url, kind) {
   if (!url) return '';
-  const r = await safeFetch(url, { maxBytes: 5 * 1024 * 1024, timeout: 10000, accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5' });
+  const r = await safeFetch(url, { maxBytes: 5 * 1024 * 1024, timeout: 6000, accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5' });
   if (!r.ok || r.status !== 200 || !r.body.length) return '';
   let img;
   try { img = await decode(r.body); } catch (e) { return ''; }
