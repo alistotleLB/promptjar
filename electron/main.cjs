@@ -1,17 +1,24 @@
 /* PromptJar desktop shell. The page (src/index.html) is sandboxed with no network; it reaches the disk only through
  * preload.cjs, and every request is checked here. Shell pattern taken from ShotRef. */
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const store = require('./store.cjs');
 const updater = require('./updater.cjs');
 const github = require('./github.cjs');
 const repolink = require('../src/repolink.js');
+const sitelink = require('../src/sitelink.js');
+const siteinfo = require('./siteinfo.cjs');
+const siteimages = require('./siteimages.cjs');
 
 const PAGE = path.join(__dirname, '..', 'src', 'index.html');
 const ICON = path.join(__dirname, '..', 'build', 'icon.png');
 const DATA_DIR = process.env.PROMPTJAR_DATA_DIR || path.join(app.getPath('documents'), 'PromptJar');
 const DATA_FILE = path.join(DATA_DIR, 'library.json');
+const IMAGES_DIR = path.join(DATA_DIR, 'site-images');
+
+/* pjimg://img/<name> shows a saved website picture to the page (read-only, valid names only) */
+protocol.registerSchemesAsPrivileged([{ scheme: 'pjimg', privileges: { standard: true, secure: true } }]);
 
 let win = null;
 let closeAllowed = false;
@@ -37,7 +44,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 /* if the file couldn't be read, nothing may be written over it this session */
 let loadFailed = false;
 ipcMain.handle('pj:load', async () => {
-  try { const r = await store.loadLibrary(DATA_FILE); loadFailed = false; return { ...r, path: DATA_FILE }; }
+  try {
+    const r = await store.loadLibrary(DATA_FILE); loadFailed = false;
+    tidyImages(r.library);
+    return { ...r, path: DATA_FILE };
+  }
   catch (e) {
     console.error('PromptJar: load failed', e);
     loadFailed = true;
@@ -90,6 +101,38 @@ ipcMain.handle('pj:repo-info', async (e, text) => {
 });
 ipcMain.on('pj:open-repo', (e, owner, repo) => { if (repolink.validName(owner, repo)) shell.openExternal(repolink.repoUrl(owner, repo)); });
 
+/* Websites: look up a pasted link (title, description, icon, preview picture), read a copied link, open a site */
+ipcMain.handle('pj:site-info', async (e, text) => {
+  const url = sitelink.normalizeSiteUrl(typeof text === 'string' ? text : '');
+  if (!url) return { ok: false, error: 'That doesn’t look like a web link yet.' };
+  try {
+    const r = await siteinfo.fetchSiteInfo(url);
+    if (!r.ok) return { ok: false, error: r.error, url };
+    const i = r.info;
+    const [icon, image] = await Promise.all([
+      siteimages.saveFirstIcon(IMAGES_DIR, i.iconUrls).catch(() => ''),
+      siteimages.saveImage(IMAGES_DIR, i.imageUrl, 'image').catch(() => ''),
+    ]);
+    /* the saved link stays the one Ali gave (a redirect may be a login page) */
+    return { ok: true, url, info: { title: i.title, description: i.description, icon, image, empty: !!i.empty } };
+  } catch (err) { console.error('PromptJar: site lookup', err); return { ok: false, error: 'Couldn’t look that site up. You can type the title yourself.', url }; }
+});
+ipcMain.handle('pj:clipboard-link', () => {
+  const t = clipboard.readText().trim();
+  if (!t || t.length > 2000 || /\s/.test(t) || !/^(https?:\/\/|www\.)/i.test(t)) return null;
+  return sitelink.normalizeSiteUrl(t);
+});
+ipcMain.on('pj:open-site', (e, url) => { const u = sitelink.normalizeSiteUrl(url); if (u) shell.openExternal(u); });
+
+/* start-up tidy of pictures, after the library is read */
+let tidied = false;
+function tidyImages(lib) {
+  if (tidied || !lib) return; tidied = true;
+  const used = new Set();
+  for (const s of lib.sites || []) { if (s.icon) used.add(s.icon); if (s.image) used.add(s.image); }
+  siteimages.cleanup(IMAGES_DIR, used).catch(err => console.error('PromptJar: picture tidy', err));
+}
+
 ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
 ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
 ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; });
@@ -117,7 +160,7 @@ function buildMenu() {
       { label: 'Check for updates…', click: () => updater.checkNow(true) },
       { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
       { type: 'separator' },
-      { label: 'About PromptJar', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About PromptJar', message: 'PromptJar ' + app.getVersion(), detail: 'Your prompts are saved on this computer in:\n' + DATA_FILE + '\n\nPromptJar doesn’t send your prompts anywhere. It only asks GitHub about repo links you paste in Gits.', buttons: ['OK'] }) },
+      { label: 'About PromptJar', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About PromptJar', message: 'PromptJar ' + app.getVersion(), detail: 'Your prompts are saved on this computer in:\n' + DATA_FILE + '\n\nPromptJar doesn’t send your prompts anywhere. It only looks up the GitHub and website links you add.', buttons: ['OK'] }) },
     ] },
   ]));
 }
@@ -125,7 +168,14 @@ function buildMenu() {
 /* ---------- window ---------- */
 function hardenSession(ses) {
   /* the page gets no network; the updater's own requests (main process, GitHub only) pass */
-  ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools):/i.test(d.url) && !updater.allowsRequest(d) }));
+  ses.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|devtools|pjimg):/i.test(d.url) && !updater.allowsRequest(d) }));
+  ses.protocol.handle('pjimg', async req => {
+    const name = decodeURIComponent(new URL(req.url).pathname.replace(/^\/+/, ''));
+    const p = siteimages.locate(IMAGES_DIR, name);
+    if (!p) return new Response('', { status: 404 });
+    try { return new Response(await fs.promises.readFile(p), { headers: { 'content-type': name.endsWith('.png') ? 'image/png' : 'image/jpeg', 'cache-control': 'max-age=31536000' } }); }
+    catch (e) { return new Response('', { status: 404 }); }
+  });
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
   ses.setPermissionCheckHandler((wc, perm) => perm === 'clipboard-sanitized-write');
 }
