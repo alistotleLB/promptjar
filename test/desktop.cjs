@@ -720,6 +720,7 @@ t('an older library file (0.2.0, no websites) opens with the starter website jar
 
 t('test runs stay quiet: the window is shown but see-through, unfocusable and never focused', async () => {
   const a = await launch();
+  for (let i = 0; i < 50 && !(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(x => x.isVisible()))); i++) await new Promise(r => setTimeout(r, 100)); /* shown on ready-to-show */
   const w = await a.app.evaluate(({ BrowserWindow }) => ({ focused: !!BrowserWindow.getFocusedWindow(),
     all: BrowserWindow.getAllWindows().map(x => [x.isVisible(), x.getOpacity(), x.isFocusable(), x.isFocused()]) }));
   assert.ok(w.all.length >= 1 && !w.focused && w.all.every(x => x[0] && x[1] === 0 && !x[2] && !x[3]), JSON.stringify(w));
