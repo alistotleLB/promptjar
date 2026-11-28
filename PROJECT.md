@@ -10,11 +10,11 @@ A pretty, easy-to-use desktop library for saving prompts in colored "jars" and c
 Works:   PromptJar 0.1.0 desktop app (Electron). Jars, search, favorites, recently used, {blanks} fill-in + copy,
          add/edit/delete prompts, new/edit/delete jars, back up / restore. Saves to Documents\PromptJar\library.json.
 Builds:  release/PromptJar-Setup-0.1.0.exe (122 MB), release/PromptJar-0.1.0-portable.exe (111 MB), unsigned (not in git).
-Tests:   npm test 20/20, test:desktop 15/15 (2026-11-26, commit 2d212f6). Packaged exe starts and creates library.json.
+Tests:   npm test 20/20, test:desktop 15/15 (2026-11-26, commit f04182d). Packaged exe starts and creates library.json.
 Broken:  nothing known.
-Not yet tried by Ali: installing and using the real app (checklist C2).
-Waiting on Ali: C2, since 2026-11-26.
-Next:    Ali runs C2. Updates only work once the repo is public and a release is published.
+Not yet tried by Ali: nothing open.
+Waiting on Ali: nothing.
+Next:    Ali brings a new feature in a fresh session. Updates only work once the repo is public and a release is published.
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -63,11 +63,11 @@ Storage: build output in release/ (git-ignored).
 | Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 14/14 2026-11-26 |
 | Packaged app starts | launch release/win-unpacked/PromptJar.exe with PROMPTJAR_DATA_DIR | library.json created | Claude | PASS 2026-11-26 |
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
-| Real app | Ali: C2 | works on his PC | Ali | not run |
+| Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
 
 ### Ali's checklists
 - C1: prototype/index.html mockup. Result: 2026-11-26 pass, "Everything works great!"
-- C2: release/PromptJar-Setup-0.1.0.exe (see Handoff).
+- C2: release/PromptJar-Setup-0.1.0.exe. Result: 2026-11-28 pass, "All is good"
 
 ## Ali's notes               (every request/feedback, word for word)
 | Id | Date | Ali's words | Status |
@@ -97,14 +97,7 @@ OPEN      Unsigned installer -> Windows SmartScreen warns on first run ("More in
           Updates need a public repo + `gh release` (no publish script yet; copy ShotRef's scripts/publish-release.mjs when needed).
 TRIED     -
 FINDINGS  electron-updater can't read releases of a private repo without a token -> keep updater, it stays silent until public.
-NEXT      Ali runs C2:
-          Build: release/PromptJar-Setup-0.1.0.exe
-          1. Run the installer (SmartScreen: More info -> Run anyway) -> PromptJar opens with 11 example prompts.
-          2. Add a prompt with a {blank}, close PromptJar, open it again -> your prompt is still there.
-          3. "Fill in and copy" on it, type in the blank, Copy prompt, paste into Notepad -> your words are in it.
-          4. Open a prompt, click Edit, add a description, save -> it shows under the name. Then click Delete (bottom left) -> it asks before deleting.
-          5. Click the pencil next to a jar, delete it, move its prompts to another jar -> no prompt disappears.
-          6. Click "Back up" in the sidebar, save the file -> a .json file appears where you saved it.
+NEXT      Ali starts a new session for his next feature (not named yet).
 
 ## Log                       (append only, dated, real numbers; always last)
 - 2026-11-26 project file created. Folder was empty. Built clickable mockup of Option A in playful style.
@@ -112,3 +105,4 @@ NEXT      Ali runs C2:
 - 2026-11-26 Ali approved the mockup and chose Electron. Built the app reusing ShotRef's shell/updater/test pattern. First pass: unit 15/15, desktop 11/11.
 - 2026-11-26 Opus code review: 3 high, 4 medium, 4 low. All fixed (load errors no longer treated as damage; before-restore copy; daily snapshots; fsync; close asks when saves fail; menu doesn't wipe typing; no count caps; Object.create(null) for blanks; icon in package). Unit 19/19, desktop 14/14, packaged exe starts. Pushed to private repo alistotleLB/promptjar (commit 27ffbd1, main).
 - 2026-11-26 Delete moved from the edit form to the prompt view (left of Edit, inline confirm). Optional description (300 chars) in edit form, shown under the title, searchable. Unit 20/20, desktop 15/15. Installer rebuilt.
+- 2026-11-28 Ali: "All is good .. I want to add a new feature, I'll do that in a new discussion". C2 recorded as pass.
