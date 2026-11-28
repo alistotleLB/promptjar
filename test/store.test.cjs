@@ -145,3 +145,34 @@ test('description is optional, kept when given, trimmed and capped', () => {
   assert.equal(n.prompts[1].description.length, 300);
   assert.equal(n.prompts[2].description, '');
 });
+
+test('gits: an old file without gits gets the starter git jars, prompts untouched', () => {
+  const old = store.defaultLibrary(); delete old.repoJars; delete old.repos;
+  const lib = store.normalizeLibrary(old);
+  assert.deepEqual(lib.repoJars.map(j => j.name), ['AI tools', 'Video', 'Apps and code']);
+  assert.deepEqual(lib.repos, []);
+  assert.equal(lib.prompts.length, old.prompts.length);
+});
+
+test('gits: saved and loaded back, bad entries dropped, missing title uses the repo name', async () => {
+  const f = tmpFile();
+  const lib = store.defaultLibrary();
+  lib.repos = [
+    { id: 'r1', owner: 'openai', repo: 'whisper', title: 'Whisper', description: 'Speech', note: 'For subtitles', jarId: 'g-ai', stars: 9, language: 'Python', pushedAt: 5, fav: true, lastUsed: 1, created: 2 },
+    { id: 'r2', owner: 'a', repo: 'b', title: '', jarId: 'gone' },
+    { id: 'r3', owner: 'bad/owner', repo: 'x', title: 'X' },
+    'junk',
+  ];
+  await store.saveLibrary(f, lib);
+  const { library } = await store.loadLibrary(f);
+  assert.equal(library.repos.length, 2);
+  assert.deepEqual(library.repos[0], lib.repos[0]);
+  assert.equal(library.repos[1].title, 'b');
+  assert.equal(library.repos[1].jarId, 'g-ai');
+  assert.equal(library.repos[1].stars, null);
+});
+
+test('gits: an empty git jar list gets one jar so gits always have a home', () => {
+  const lib = store.defaultLibrary(); lib.repoJars = [];
+  assert.equal(store.normalizeLibrary(lib).repoJars.length, 1);
+});

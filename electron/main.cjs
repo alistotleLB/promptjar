@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const store = require('./store.cjs');
 const updater = require('./updater.cjs');
+const github = require('./github.cjs');
+const repolink = require('../src/repolink.js');
 
 const PAGE = path.join(__dirname, '..', 'src', 'index.html');
 const ICON = path.join(__dirname, '..', 'build', 'icon.png');
@@ -79,6 +81,15 @@ ipcMain.handle('pj:import', async () => {
   } catch (err) { console.error('PromptJar: import failed', err); return { ok: false, error: plainError(err) }; }
 });
 
+/* Gits: look up a pasted link (public repos only) and open a repo in the browser. Only github.com is ever opened. */
+ipcMain.handle('pj:repo-info', async (e, text) => {
+  const r = repolink.parseRepoUrl(typeof text === 'string' ? text : '');
+  if (!r) return { ok: false, error: 'Paste a GitHub repo link, like https://github.com/owner/repo.' };
+  const res = await github.fetchRepo(r.owner, r.repo).catch(() => ({ ok: false, error: 'Couldn’t reach GitHub.' }));
+  return { ...res, owner: r.owner, repo: r.repo };
+});
+ipcMain.on('pj:open-repo', (e, owner, repo) => { if (repolink.validName(owner, repo)) shell.openExternal(repolink.repoUrl(owner, repo)); });
+
 ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
 ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
 ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; });
@@ -92,10 +103,11 @@ function buildMenu() {
     { label: 'File', submenu: [
       /* Ctrl+N is handled by the page itself (it knows when a dialog is open); registerAccelerator:false only shows the label */
       { label: 'Add a prompt', accelerator: 'CmdOrCtrl+N', registerAccelerator: false, click: () => send('pj:menu', 'add') },
+      { label: 'Add a git', click: () => send('pj:menu', 'add-git') },
       { type: 'separator' },
-      { label: 'Back up your prompts…', click: () => send('pj:menu', 'backup') },
+      { label: 'Back up your library…', click: () => send('pj:menu', 'backup') },
       { label: 'Restore from a backup…', click: () => send('pj:menu', 'restore') },
-      { label: 'Show the prompts folder', click: () => shell.openPath(DATA_DIR) },
+      { label: 'Show the PromptJar folder', click: () => shell.openPath(DATA_DIR) },
       { type: 'separator' },
       { label: 'Exit', click: () => { if (win && !win.isDestroyed()) win.close(); else app.quit(); } },
     ] },
@@ -105,7 +117,7 @@ function buildMenu() {
       { label: 'Check for updates…', click: () => updater.checkNow(true) },
       { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
       { type: 'separator' },
-      { label: 'About PromptJar', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About PromptJar', message: 'PromptJar ' + app.getVersion(), detail: 'Your prompts are saved on this computer in:\n' + DATA_FILE + '\n\nPromptJar doesn’t send your prompts anywhere.', buttons: ['OK'] }) },
+      { label: 'About PromptJar', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About PromptJar', message: 'PromptJar ' + app.getVersion(), detail: 'Your prompts are saved on this computer in:\n' + DATA_FILE + '\n\nPromptJar doesn’t send your prompts anywhere. It only asks GitHub about repo links you paste in Gits.', buttons: ['OK'] }) },
     ] },
   ]));
 }

@@ -13,10 +13,26 @@ const killTree = pid => { try { require('child_process').execFileSync('taskkill'
 process.on('exit', () => apps.forEach(a => { try { killTree(a.process().pid); } catch (e) { /* gone */ } }));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/* fake GitHub API: /repos/openai/whisper is found, /repos/slow/one answers after 1.5 s, everything else is 404 */
+const REPOS = {
+  'openai/whisper': { name: 'whisper', owner: { login: 'openai' }, description: 'Robust Speech Recognition', stargazers_count: 12345, language: 'Python', pushed_at: new Date(Date.now() - 3 * 864e5).toISOString() },
+  'slow/one': { name: 'one', owner: { login: 'slow' }, description: 'Slow repo', stargazers_count: 5, language: 'Go', pushed_at: new Date().toISOString() },
+};
+const ghHits = [];
+const gh = require('http').createServer((req, res) => {
+  const m = /^\/repos\/([^/]+)\/([^/]+)$/.exec(req.url);
+  const key = m && decodeURIComponent(m[1]) + '/' + decodeURIComponent(m[2]);
+  ghHits.push(key);
+  const body = REPOS[key];
+  setTimeout(() => { res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' }); res.end(JSON.stringify(body || { message: 'Not Found' })); }, key === 'slow/one' ? 1500 : 0);
+});
+const ghReady = new Promise(r => gh.listen(0, '127.0.0.1', r));
+
 let n = 0;
 async function launch(dataDir) {
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_DATA_DIR: dataDir } });
+  await ghReady;
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port } });
   apps.push(app);
   const page = await app.firstWindow();
   const errors = [];
@@ -256,6 +272,159 @@ t('a damaged prompts file is kept aside and the user is told', async () => {
   kill(a.app);
 });
 
+/* ---------- gits ---------- */
+async function addGit(page, link, extra) {
+  await page.click('[data-section="gits"]');
+  await page.click('#addBtn');
+  await page.fill('#gUrl', link);
+  if (extra) await extra();
+}
+
+t('gits: paste a link, details fill in, save, still there after restart', async () => {
+  const a = await launch();
+  await a.page.click('[data-section="gits"]');
+  assert.equal(await a.page.textContent('#title'), 'All gits');
+  assert.equal(await a.page.locator('#jars .jar-row').count(), 3);
+  await addGit(a.page, 'https://github.com/openai/whisper/tree/main');
+  await a.page.waitForFunction(() => document.querySelector('#gTitle').value === 'whisper');
+  assert.equal(await a.page.inputValue('#gDesc'), 'Robust Speech Recognition');
+  assert.match(await a.page.textContent('#gMeta'), /12k.*Python.*updated 3 days ago/s);
+  assert.match(await a.page.textContent('#gLookup'), /Found it/);
+  await a.page.fill('#gNote', 'For video subtitles');
+  await a.page.selectOption('#gJar', { label: 'Video' });
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.length === 1);
+  const r = readLib(a.file).repos[0];
+  assert.deepEqual([r.owner, r.repo, r.title, r.note, r.jarId, r.stars, r.language], ['openai', 'whisper', 'whisper', 'For video subtitles', 'g-video', 12345, 'Python']);
+  assert.equal(readLib(a.file).prompts.length, 11, 'prompts untouched');
+  kill(a.app);
+  const b = await launch(a.dataDir);
+  await b.page.click('[data-section="gits"]');
+  assert.equal(await b.page.locator('.repo-card').count(), 1);
+  assert.match(await b.page.textContent('.repo-card'), /openai\/whisper.*Robust Speech Recognition.*12k/s);
+  await b.page.click('[data-ropen]');
+  assert.equal(await b.page.textContent('#gvNote'), 'For video subtitles');
+  assert.deepEqual(b.errors, []);
+  kill(b.app);
+});
+
+t('gits: unknown repo says so, title falls back to the repo name, can still save; bad link refused', async () => {
+  const a = await launch();
+  await addGit(a.page, 'github.com/someone/secret-thing');
+  await a.page.waitForFunction(() => /private/.test(document.querySelector('#gLookup').textContent));
+  assert.equal(await a.page.inputValue('#gTitle'), 'secret-thing');
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.length === 1 && l.repos[0].stars === null);
+  await a.page.click('#addBtn');
+  await a.page.fill('#gUrl', 'not a link');
+  await a.page.fill('#gTitle', 'X');
+  await a.page.click('#gSave');
+  assert.ok(await a.page.locator('#fgUrl.invalid .err').isVisible());
+  kill(a.app);
+});
+
+t('gits: typing in the title first is never overwritten by the lookup; the same repo twice is refused', async () => {
+  const a = await launch();
+  await addGit(a.page, '', async () => { await a.page.fill('#gTitle', 'My own name'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper'); });
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
+  assert.equal(await a.page.inputValue('#gTitle'), 'My own name');
+  assert.equal(await a.page.inputValue('#gDesc'), 'Robust Speech Recognition');
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.length === 1);
+  await a.page.click('#addBtn');
+  await a.page.fill('#gUrl', 'git@github.com:OpenAI/whisper.git');
+  await a.page.waitForSelector('#gDup:not([hidden])');
+  assert.match(await a.page.textContent('#gDupText'), /Already in your library, in “AI tools”/);
+  await a.page.click('#gSave');
+  await sleep(300);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.repos.length), 1);
+  await a.page.click('#gDupOpen');
+  assert.equal(await a.page.textContent('#gvTitle'), 'My own name');
+  kill(a.app);
+});
+
+t('gits: saving while the lookup is still running waits for it', async () => {
+  const a = await launch();
+  await addGit(a.page, 'https://github.com/slow/one');
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.length === 1 && l.repos[0].stars === 5 && l.repos[0].title === 'one');
+  kill(a.app);
+});
+
+t('gits: open, copy link and copy clone work and count as recently used', async () => {
+  const a = await launch();
+  await addGit(a.page, 'https://github.com/openai/whisper');
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
+  await a.page.click('#gSave');
+  await a.app.evaluate(({ shell }) => { global.__opened = []; shell.openExternal = async u => { global.__opened.push(u); }; });
+  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText());
+  try {
+    await a.page.click('[data-rlink]');
+    await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
+    assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'https://github.com/openai/whisper');
+    await a.page.click('[data-rclone]');
+    await a.page.waitForFunction(() => /Clone command/.test(document.querySelector('#toastText').textContent));
+    assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'git clone https://github.com/openai/whisper.git');
+  } finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
+  await a.page.click('[data-rgo]');
+  await sleep(200);
+  assert.deepEqual(await a.app.evaluate(() => global.__opened), ['https://github.com/openai/whisper']);
+  await waitSaved(a.file, l => l.repos[0].lastUsed > 0);
+  await a.page.click('[data-view="recent"]');
+  assert.equal(await a.page.locator('.repo-card').count(), 1);
+  await a.page.click('[data-rstar]');
+  await a.page.click('[data-view="fav"]');
+  assert.equal(await a.page.locator('.repo-card').count(), 1);
+  kill(a.app);
+});
+
+t('search is universal: finds gits from the prompts side and prompts from the gits side', async () => {
+  const a = await launch();
+  await addGit(a.page, 'https://github.com/openai/whisper', () => a.page.fill('#gNote', 'subtitles helper'));
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
+  await a.page.click('#gSave');
+  await a.page.click('[data-section="prompts"]');
+  await a.page.click('[data-jar="writing"]');
+  await a.page.fill('#q', 'subtitles');
+  assert.equal(await a.page.locator('.repo-card').count(), 1);
+  assert.match(await a.page.textContent('#sub'), /1 match for “subtitles” in all your prompts and gits/);
+  await a.page.fill('#q', 'caption');
+  assert.equal(await a.page.locator('.card').count(), 1);
+  await a.page.fill('#q', '');
+  await a.page.click('[data-section="gits"]');
+  await a.page.fill('#q', 'caption');
+  assert.equal(await a.page.locator('.card:not(.repo-card)').count(), 1);
+  await a.page.fill('#q', 'python');
+  assert.equal(await a.page.locator('.repo-card').count(), 1);
+  await a.page.click('[data-view="all"]');
+  assert.equal(await a.page.inputValue('#q'), '');
+  kill(a.app);
+});
+
+t('gits: deleting a git jar moves its gits; deleting a git asks first', async () => {
+  const a = await launch();
+  await addGit(a.page, 'https://github.com/openai/whisper');
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
+  await a.page.click('#gSave');
+  await a.page.hover('[data-jar="g-ai"]');
+  await a.page.click('[data-jar-edit="g-ai"]');
+  await a.page.click('#jDelete');
+  assert.match(await a.page.textContent('#jDelText'), /1 git\./);
+  assert.equal(await a.page.textContent('#jMoveLabel'), 'Move its gits to');
+  await a.page.selectOption('#jMoveTo', { label: 'Video' });
+  await a.page.click('#jDelYes');
+  await waitSaved(a.file, l => l.repoJars.length === 2 && l.repos[0].jarId === 'g-video' && l.jars.length === 5);
+  await a.page.click('[data-ropen]');
+  await a.page.click('#gvDelete');
+  await a.page.click('#gvDelNo');
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.repos.length), 1);
+  await a.page.click('#gvDelete');
+  await a.page.click('#gvDelYes');
+  await waitSaved(a.file, l => l.repos.length === 0);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
 (async () => {
   let failed = 0;
   for (const x of tests) {
@@ -264,5 +433,6 @@ t('a damaged prompts file is kept aside and the user is told', async () => {
     catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(e && e.message || e).split('\n').slice(0, 4).join('\n     ')); }
   }
   console.log(`\n${tests.length - failed}/${tests.length} passed`);
+  gh.close();
   process.exit(failed ? 1 : 0);
 })();

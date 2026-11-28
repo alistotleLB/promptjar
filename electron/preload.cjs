@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('promptjar', {
   importBackup: () => ipcRenderer.invoke('pj:import'),
   showDataFolder: () => ipcRenderer.send('pj:show-folder'),
   keepCopy: () => ipcRenderer.invoke('pj:keep-copy'),
+  repoInfo: text => ipcRenderer.invoke('pj:repo-info', String(text)),
+  openRepo: (owner, repo) => ipcRenderer.send('pj:open-repo', String(owner), String(repo)),
   closeOk: () => ipcRenderer.send('pj:close-ok'),
   closeCancel: () => ipcRenderer.send('pj:close-cancel'),
   version: ipcRenderer.sendSync('pj:version-sync'),

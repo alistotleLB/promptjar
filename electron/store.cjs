@@ -3,10 +3,11 @@
  * .bak, and a file that can't be read is moved aside (never overwritten) before falling back to .bak or the starter set. */
 const fs = require('fs');
 const path = require('path');
+const { validName } = require('../src/repolink.js');
 
 const COLORS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
 const ICONS = ['video', 'pen', 'people', 'chat', 'doc', 'star', 'bulb', 'code', 'heart', 'music'];
-const LIMITS = { jarName: 40, title: 120, description: 300, text: 20000 }; /* same as the maxlength of the page's fields; there is no cap on how many */
+const LIMITS = { jarName: 40, title: 120, description: 300, text: 20000, note: 2000, language: 40 }; /* same as the maxlength of the page's fields; there is no cap on how many */
 const SNAPSHOT_DAYS = 14;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -35,15 +36,22 @@ function defaultLibrary() {
     ['video', false, 'Video title ideas', 'Give me 10 title options for a video about {subject}. Keep them under 60 characters and avoid clickbait.'],
   ];
   const prompts = starters.map(([jarId, fav, title, text], i) => ({ id: 'starter-' + (i + 1), jarId, title, text, fav, lastUsed: 0, created: now - i * 1000 }));
-  return { app: 'promptjar', version: 1, jars, prompts };
+  return { app: 'promptjar', version: 1, jars, prompts, repoJars: defaultRepoJars(), repos: [] };
 }
 
-/* returns a clean copy, or null if this is not a PromptJar library at all */
-function normalizeLibrary(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.app !== 'promptjar' || !Array.isArray(raw.jars) || !Array.isArray(raw.prompts)) return null;
+/* the Gits section's own jars; they start empty */
+function defaultRepoJars() {
+  return [
+    { id: 'g-ai', name: 'AI tools', color: 'lilac', icon: 'bulb' },
+    { id: 'g-video', name: 'Video', color: 'peach', icon: 'video' },
+    { id: 'g-apps', name: 'Apps and code', color: 'sky', icon: 'code' },
+  ];
+}
+
+function cleanJars(list, fallbackName) {
   const ids = new Set();
   const jars = [];
-  for (const j of raw.jars) {
+  for (const j of list) {
     if (!j || typeof j !== 'object') continue;
     const name = str(j.name, LIMITS.jarName).trim();
     if (!name) continue;
@@ -52,7 +60,41 @@ function normalizeLibrary(raw) {
     ids.add(id);
     jars.push({ id, name, color: COLORS.includes(j.color) ? j.color : COLORS[jars.length % COLORS.length], icon: ICONS.includes(j.icon) ? j.icon : 'star' });
   }
-  if (!jars.length) jars.push({ id: uid(), name: 'My prompts', color: 'peach', icon: 'star' });
+  if (!jars.length) jars.push({ id: uid(), name: fallbackName, color: 'peach', icon: 'star' });
+  return jars;
+}
+
+/* a saved git is kept as long as its owner/repo is valid; a missing title falls back to the repo name */
+function cleanRepos(list, jars) {
+  const jarIds = new Set(jars.map(j => j.id));
+  const ids = new Set();
+  const repos = [];
+  for (const r of list) {
+    if (!r || typeof r !== 'object' || !validName(r.owner, r.repo)) continue;
+    let id = str(r.id, 60) || uid();
+    if (ids.has(id)) id = uid();
+    ids.add(id);
+    repos.push({
+      id, owner: r.owner, repo: r.repo,
+      title: str(r.title, LIMITS.title).trim() || r.repo.slice(0, LIMITS.title),
+      description: str(r.description, LIMITS.description).trim(),
+      note: str(r.note, LIMITS.note).trim(),
+      jarId: jarIds.has(r.jarId) ? r.jarId : jars[0].id,
+      stars: Number.isFinite(r.stars) && r.stars >= 0 ? Math.floor(r.stars) : null,
+      language: str(r.language, LIMITS.language).trim(),
+      pushedAt: Number.isFinite(r.pushedAt) ? r.pushedAt : 0,
+      fav: r.fav === true,
+      lastUsed: Number.isFinite(r.lastUsed) ? r.lastUsed : 0,
+      created: Number.isFinite(r.created) ? r.created : 0,
+    });
+  }
+  return repos;
+}
+
+/* returns a clean copy, or null if this is not a PromptJar library at all */
+function normalizeLibrary(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.app !== 'promptjar' || !Array.isArray(raw.jars) || !Array.isArray(raw.prompts)) return null;
+  const jars = cleanJars(raw.jars, 'My prompts');
   const jarIds = new Set(jars.map(j => j.id));
   const pids = new Set();
   const prompts = [];
@@ -73,7 +115,10 @@ function normalizeLibrary(raw) {
       created: Number.isFinite(p.created) ? p.created : 0,
     });
   }
-  return { app: 'promptjar', version: 1, jars, prompts };
+  /* files from before the Gits section have no repoJars: give them the starter git jars */
+  const repoJars = Array.isArray(raw.repoJars) ? cleanJars(raw.repoJars, 'My gits') : defaultRepoJars();
+  const repos = cleanRepos(Array.isArray(raw.repos) ? raw.repos : [], repoJars);
+  return { app: 'promptjar', version: 1, jars, prompts, repoJars, repos };
 }
 
 const BUSY = ['EPERM', 'EBUSY', 'EACCES'];

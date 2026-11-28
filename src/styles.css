@@ -118,6 +118,34 @@ body.loading .app{visibility:hidden}
 .btn-fill{background:var(--white);border:2.5px solid var(--line)}
 .btn-fill:hover{background:#FBE7A6}
 
+/* ---------- gits ---------- */
+.section-switch{display:flex;gap:4px;background:var(--white);border:2px solid var(--line);border-radius:var(--r-pill);padding:4px;margin:0 4px}
+.section-switch button{flex:1;border:0;background:none;border-radius:var(--r-pill);padding:8px 10px;font-weight:700;font-size:15px}
+.section-switch button:hover{background:var(--cream-2)}
+.section-switch button[aria-pressed="true"]{background:var(--btn-orange);color:var(--white)}
+.repo-path{margin:-6px 0 0;font-size:13px;font-weight:600;color:var(--muted);overflow-wrap:anywhere}
+.modal .repo-path{margin:6px 0 0;font-size:15px}
+.meta{margin:0;font-size:13px;font-weight:600;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px}
+.meta-stars{display:inline-flex;align-items:center;gap:3px}
+.meta-stars svg{width:14px;height:14px;color:var(--orange)}
+.modal > .meta{margin:0 0 16px;font-size:15px}
+.preview i{font-style:normal;opacity:.7}
+.card-row{display:flex;gap:8px}
+.card .card-row .btn{margin-top:0;padding:9px 10px;font-size:14px;flex:1;min-width:0}
+.card .card-row .btn svg{width:16px;height:16px}
+.card .card-row .btn.done{background:var(--ok);color:var(--white)}
+.note-box{background:var(--white);border:2px solid var(--line);border-radius:var(--r-md);padding:14px 18px;margin:0 0 18px}
+.note-box h3{font-family:var(--display);font-size:16px;margin:0 0 4px}
+.note-box p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.field .lookup.busy{color:var(--ink)}
+.field .lookup.ok{color:var(--ok);font-weight:600}
+.field .lookup.warn{color:var(--danger);font-weight:600}
+.dup{margin:-4px 0 0;background:#FBE7A6;color:#6B4E05;border-radius:12px;padding:10px 14px;font-weight:600}
+.inline-link{border:0;background:none;padding:0;font-weight:700;text-decoration:underline;color:inherit}
+.group-title{grid-column:1/-1;font-family:var(--display);font-size:22px;font-weight:800;margin:6px 0 -6px;display:flex;align-items:center;gap:8px}
+.group-title span{font-family:var(--body);font-size:14px;font-weight:700;background:var(--ink);color:var(--white);border-radius:var(--r-pill);padding:1px 10px}
+.group-title ~ .group-title{margin-top:18px}
+
 .empty{grid-column:1/-1;text-align:center;padding:60px 20px;border:2.5px dashed #CFC6BA;border-radius:var(--r-lg)}
 .empty h3{font-family:var(--display);font-size:26px;margin:0 0 6px}
 .empty p{color:var(--muted);margin:0 0 18px}

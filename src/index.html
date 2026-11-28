@@ -14,6 +14,10 @@
       <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="6" y="2" width="18" height="5" rx="2" fill="#1F2230"/><path d="M5 10a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v14a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" fill="#F2683C"/><rect x="9" y="13" width="12" height="3" rx="1.5" fill="#FFF6EE"/><rect x="9" y="19" width="8" height="3" rx="1.5" fill="#FFF6EE"/></svg>
       <span>prompt<b>jar</b></span>
     </div>
+    <div class="section-switch" role="group" aria-label="Section">
+      <button data-section="prompts" aria-pressed="true">Prompts</button>
+      <button data-section="gits" aria-pressed="false">Gits</button>
+    </div>
     <nav class="nav" id="views" aria-label="Views"></nav>
     <div>
       <h2 id="jarsHeading">Your jars</h2>
@@ -21,8 +25,8 @@
     </div>
     <div class="side-foot">
       <div class="row">
-        <button class="small-btn" id="backupBtn" title="Save a copy of all your prompts to a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Back up</button>
-        <button class="small-btn" id="restoreBtn" title="Replace your prompts with a backup file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></svg>Restore</button>
+        <button class="small-btn" id="backupBtn" title="Save a copy of all your prompts and gits to a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Back up</button>
+        <button class="small-btn" id="restoreBtn" title="Replace your prompts and gits with a backup file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></svg>Restore</button>
       </div>
       <p class="saved" id="saved" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span>Saved on this computer</span></p>
     </div>
@@ -33,11 +37,11 @@
     <div class="topbar">
       <label class="search">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <span class="sr-only">Search prompts</span>
-        <input id="q" type="search" placeholder="Try “caption”, “interview” or “script”" autocomplete="off" spellcheck="false">
+        <span class="sr-only">Search prompts and gits</span>
+        <input id="q" type="search" placeholder="Search all your prompts and gits" autocomplete="off" spellcheck="false">
         <span class="kbd" aria-hidden="true">Ctrl K</span>
       </label>
-      <button class="btn btn-orange" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a prompt</button>
+      <button class="btn btn-orange" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="addLabel">Add a prompt</span></button>
     </div>
 
     <div class="head">
@@ -45,7 +49,7 @@
         <h1 id="title">All prompts</h1>
         <p id="sub" role="status"></p>
       </div>
-      <div class="sort" role="group" aria-label="Sort prompts" id="sortGroup">
+      <div class="sort" role="group" aria-label="Sort" id="sortGroup">
         <button aria-pressed="true" data-sort="recent">Recent</button>
         <button aria-pressed="false" data-sort="az">A to Z</button>
       </div>
@@ -110,13 +114,58 @@
     </div>
     <div class="confirm-zone" id="jDelZone" hidden>
       <p id="jDelText"></p>
-      <div class="field" id="jMoveField"><label for="jMoveTo">Move its prompts to</label><select id="jMoveTo"></select></div>
+      <div class="field" id="jMoveField"><label for="jMoveTo" id="jMoveLabel">Move its prompts to</label><select id="jMoveTo"></select></div>
       <div class="modal-actions"><button type="button" class="btn btn-ghost" id="jDelNo">Keep jar</button><button type="button" class="btn btn-danger" id="jDelYes">Delete jar</button></div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn-link" id="jDelete" hidden>Delete jar</button>
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button type="submit" class="btn btn-orange" id="jSave">Create jar</button>
+    </div>
+  </form>
+</div>
+
+<!-- view a git -->
+<div class="overlay" id="gitViewOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="gvTitle">
+    <div class="modal-head">
+      <div><span class="tag" id="gvTag"></span><h2 id="gvTitle"></h2><p class="repo-path" id="gvPath"></p><p class="desc" id="gvDesc" hidden></p></div>
+      <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <p class="meta" id="gvMeta"></p>
+    <div class="note-box" id="gvNoteBox"><h3>My note</h3><p id="gvNote"></p></div>
+    <div class="confirm-zone" id="gvDelZone" hidden>
+      <p>Delete this git from your library? This can’t be undone.</p>
+      <div class="modal-actions"><button class="btn btn-ghost" id="gvDelNo">Keep it</button><button class="btn btn-danger" id="gvDelYes">Delete git</button></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-link" id="gvDelete">Delete</button>
+      <button class="btn btn-ghost" id="gvEdit">Edit</button>
+      <button class="btn btn-ghost" id="gvLink">Copy link</button>
+      <button class="btn btn-ghost" id="gvClone" title="Copies a git clone command for downloading the code">Copy clone</button>
+      <button class="btn btn-ink" id="gvOpen">Open on GitHub</button>
+    </div>
+  </div>
+</div>
+
+<!-- add or edit a git -->
+<div class="overlay" id="gitEditOverlay">
+  <form class="modal" role="dialog" aria-modal="true" aria-labelledby="gTitleHead" id="gitForm" novalidate>
+    <div class="modal-head">
+      <h2 id="gTitleHead">Add a git</h2>
+      <button type="button" class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="fields">
+      <div class="field" id="fgUrl"><label for="gUrl">GitHub link</label><input id="gUrl" maxlength="500" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" aria-describedby="gLookup gUrlErr"><span class="hint lookup" id="gLookup" role="status" aria-live="polite"></span><span class="err" id="gUrlErr">Paste a GitHub repo link, like https://github.com/owner/repo.</span></div>
+      <p class="dup" id="gDup" hidden><span id="gDupText"></span> <button type="button" class="inline-link" id="gDupOpen">Open it</button></p>
+      <div class="field" id="fgTitle"><label for="gTitle">Title</label><input id="gTitle" maxlength="120" placeholder="Filled in from GitHub" aria-describedby="gTitleErr"><span class="err" id="gTitleErr">Give it a title.</span></div>
+      <div class="field"><label for="gDesc">Description</label><textarea id="gDesc" class="short" maxlength="300" placeholder="Filled in from GitHub"></textarea><span class="meta" id="gMeta" hidden></span></div>
+      <div class="field"><label for="gJar">Jar</label><select id="gJar"></select></div>
+      <div class="field"><label for="gNote">My note <span class="optional">(optional)</span></label><textarea id="gNote" class="short" maxlength="2000" placeholder="Why you saved it, or what you’d use it for"></textarea></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button type="submit" class="btn btn-orange" id="gSave">Save git</button>
     </div>
   </form>
 </div>
@@ -133,6 +182,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span id="toastText"></span></div>
 
 <script src="blanks.js"></script>
+<script src="repolink.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
