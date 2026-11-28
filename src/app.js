@@ -689,7 +689,7 @@ function siteLookup(again) {
         if ((t && t !== i.title) || (d && i.description && d !== i.description)) { sAgainInfo = i; $('#sAgainZone').hidden = false; $('#sAgainUse').focus(); }
         else { $('#sTitle').value = i.title || t; $('#sDesc').value = i.description || d; }
       } else if (!again) { sFillAuto('#sTitle', 'title', i.title); sFillAuto('#sDesc', 'desc', i.description); }
-      setSLookup(i.empty ? 'This site didn’t share its details. Type a title if you like.' : 'Found it', i.empty ? 'warn' : 'ok');
+      setSLookup(i.empty ? 'This site didn’t share its details. Type a title if you like.' : 'Found it', i.empty ? '' : 'ok');
     } else {
       if (!again) sFillAuto('#sTitle', 'title', siteDomain(url));
       setSLookup((res && res.error) || 'Couldn’t look it up. You can type the title yourself.', 'warn');

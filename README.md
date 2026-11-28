@@ -1,24 +1,28 @@
 # PromptJar
 
-A playful desktop library for your AI prompts. Keep prompts in colored jars, find them with search, and copy them in one click. Words in `{curly brackets}` become blanks you fill in before copying.
+A playful desktop library for your AI prompts, GitHub repos and websites. Keep everything in colored jars, find it with one search, and copy or open it in one click. In prompts, words in `{curly brackets}` become blanks you fill in before copying.
 
-**Gits** is a second library for public GitHub repos: paste a link and the title, description, stars, language and last update fill in by themselves. Open it on GitHub, copy the link or the `git clone` command in one click. Search looks through prompts and gits together.
+- **Prompts**: your prompt library, with blanks, favorites and recently used.
+- **Gits**: public GitHub repos. Paste a link and the title, description, stars, language and last update fill in by themselves. Open it on GitHub, copy the link or the `git clone` command.
+- **Websites**: any web link. Paste a link and the title, description, site icon and preview picture fill in. Open it, copy the link, add your own note. **Import bookmarks** brings in folders from Chrome or Edge; details fill in quietly in the background.
+
+One **Add** button (Ctrl+N) adds any of the three. If a link is on your clipboard, it offers to save it straight away.
 
 ![PromptJar](build/icon.png)
 
-## Your prompts
-- Saved on your computer in `Documents\PromptJar\library.json` (prompts and gits). Your library is never sent anywhere; the only network request is asking GitHub's public API about a repo link you paste.
+## Your library
+- Saved on your computer in `Documents\PromptJar\library.json`; website pictures in `Documents\PromptJar\site-images\`. Nothing is sent anywhere. The only network requests are looking up the GitHub and website links you add (never links on your own computer or local network).
 - Every save keeps the previous version as `library.json.bak`, and the first save each day keeps a copy in `snapshots\` (last 14 days).
-- **Back up** (sidebar) saves a copy anywhere you like. **Restore** brings one back and keeps a copy of what it replaced.
+- **Back up** (sidebar) saves everything, website pictures included, to one file. **Restore** brings one back and keeps a copy of what it replaced.
 
 ## For developers
 ```
 npm install
 npm start                # run from source
-npm test                 # unit tests (store, blanks, repo links)
+npm test                 # unit tests (store, blanks, repo links, site links, page lookup, bookmarks)
 npm run test:desktop     # drives the real app with playwright-core
 npm run dist:win         # installer + portable exe in release/
 ```
 If `npm install` skips Electron's download, run `node node_modules/electron/install.js`.
 
-Built with Electron. The page is sandboxed with no network access; all disk and GitHub access goes through `electron/main.cjs`.
+Built with Electron. The page is sandboxed with no network access; all disk, GitHub and website access goes through `electron/main.cjs`. Website pictures reach the page through the read-only `pjimg://` scheme.
