@@ -7,18 +7,19 @@ Repo: https://github.com/alistotleLB/promptjar (PRIVATE)
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   PromptJar 0.3.0 + 17 design fixes + branded About/update windows + DARK MODE (2026-11-30).
-         Dark mode: View > Theme (Match Windows / Light / Dark) and a sun/moon button in the sidebar footer
-         (cycles the three). Remembered between runs; Match Windows follows Windows live. Navy-and-ember colours
-         from the approved mockups. Light mode is pixel-identical to before (checked on 8 screens).
-Builds:  release/ still holds 0.3.0 (none of this is in an installer yet).
-Code:    branch ui-audit-fixes. Dark mode = commits b82a417..HEAD (4 steps + review fixes).
-Tests:   npm test 68/68, test:desktop 45/45 (2026-11-30; new: colour/contrast test, theme unit tests, 5 theme/focus app tests).
-         No test window came to the front during the full run (foreground polled every 200 ms).
-Broken:  nothing known. Windows' own light/dark flip while open is Electron's job; tested with a stand-in.
-Not yet tried by Ali: C5 (design fixes), C6 (About/update windows), C7 (dark mode).
-Waiting on Ali: C5, C6, C7 results.
-Next:    Ali checks C7 (and C5/C6). Then: build 0.4.0 installer?
+Works:   PromptJar 0.4.0 (2026-11-30): 17 design fixes, dark mode, branded About/update windows, plus release prep:
+         updates download in the background then offer "Restart to update" / "See what's new"; About shows version,
+         a live update line, What's new, Check for updates, licences and copyright; What's new after updating comes
+         from CHANGELOG.md (shipped in the app); branded assisted installer (cream/navy art, no "for me/all users" page,
+         "Open PromptJar" at the end); dialogs never fall back to Windows message boxes.
+Builds:  release/PromptJar-Setup-0.4.0.exe + portable + latest.yml (2026-11-30 19:04, not published).
+Code:    branch ui-audit-fixes (release prep uncommitted when this was written).
+Tests:   npm test 72/72, test:desktop 46/46 (2026-11-30). No test window came to the front (polled every 200 ms).
+         npm run visual: 8 screenshots checked (About light/dark/licences, update ready, What's new before/after, small window).
+Broken:  nothing known. Installer pages not looked at by a person yet (only compiled).
+Not yet tried by Ali: C5 (design fixes), C6 (About/update windows), C7 (dark mode), C8 (0.4.0 installer).
+Waiting on Ali: whether to make the repo public (needed for in-app updates), then publish 0.4.0.
+Next:    merge ui-audit-fixes into main, publish v0.4.0 on GitHub Releases.
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -70,6 +71,7 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
 - UI audit 2026-11-30 (UI-AUDIT.md): Ali approved all 17. Claude's calls while applying: Cancel closes without asking (only Escape, X and a click outside ask); text the app fills in by itself doesn't count as typing; on cards the clone button says "Copy command" (full "Copy download command" doesn't fit; right-click menu uses the full name); window size is never saved or restored in quiet test runs; dark mode left out (it was the optional bolder idea).
 - About and update messages are drawn by the page (pj:dialog IPC), not Windows message boxes; a plain box is used only if the window isn't ready. A message never covers a half-typed form or a question: it waits until that closes. What's new = the GitHub release notes turned into up to 12 plain lines (HTML/Markdown stripped, shown as text only). The Windows file pickers (Back up / Restore) stay native: they are the system's own (Claude's calls).
 - Dark mode (2026-11-30, spec docs/superpowers/specs/2026-11-30-dark-mode-design.md): every colour is a token in styles.css :root; a prefers-color-scheme:dark block redefines them. The choice (settings.theme: system/light/dark, junk -> system) drives nativeTheme.themeSource, so page, title bar and menus follow. Colours, soft card outlines, charcoal card buttons and the single cream focus ring were picked by Ali from mockups. Claude's calls: sidebar button cycles Match Windows > Light > Dark; red/green/orange TEXT get lighter dark versions while button fills stay; dialog shadows are soft black in dark; light keeps its one 4.47:1 orange eyebrow (pre-existing, light must not change).
+- Release prep 2026-11-30 (Ali: "make sure to implement all of the above before publishing"): updates download in the background on their own (Ali's global rule); a manual check shows the download window. Ready = Later / See what's new / Restart to update; Later installs on close. What's new before updating = GitHub release notes; after updating = CHANGELOG.md, shown once when the version goes up, never on a fresh install (no settings file); a settings file without lastVersion counts as an update from 0.3.0. About: update line (live), What's new, Check for updates (Restart to update when ready), licences, copyright. Dialogs asked before the page is ready wait for it (no Windows message box). Installer: assisted NSIS skinned via build/installer.nsh + BMP art (npm run installer-art); directory/progress pages stay system white (NSIS limit).
 - Repo private. Why: Ali's choice. Consequence: the built-in updater can't see releases until the repo is public.
 
 ## How to build and run
@@ -78,6 +80,8 @@ Run:     `npm start`
 Test:    `npm test` (unit, ~1 s) and `npm run test:desktop` (real app via playwright-core, ~75 s). While changing code run only related app tests: `npm run test:desktop -- gits backup` (name contains any word); full set once before handing over.
 Build:   `npm run dist:win` -> release/ (about 3 min)
 Icon:    `npm run icon` -> build/icon.png
+Art:     `npm run installer-art` -> build/installerSidebar.bmp, uninstallerSidebar.bmp, installerHeader.bmp
+Look:    `npm run visual [-- --only NN]` -> dist/visual/NN-name.png (quiet, real app; use after any visible change)
 
 ## Machine and tool quirks  (add the moment a trap is found)
 - npm skips Electron's download -> `node node_modules/electron/install.js` (same as ShotRef).
@@ -98,8 +102,8 @@ Storage: build output in release/ (git-ignored).
 ## Tests and targets
 | Test | How to run | Target | Set by | Status |
 |------|------------|--------|--------|--------|
-| Unit | `npm test` | all pass | Claude | PASS 61/61 2026-11-30 |
-| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 40/40 2026-11-30 |
+| Unit | `npm test` | all pass | Claude | PASS 72/72 2026-11-30 |
+| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 46/46 2026-11-30 |
 | Packaged app starts | launch release/win-unpacked/PromptJar.exe with PROMPTJAR_DATA_DIR | library.json created | Claude | PASS 2026-11-26 |
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
 | Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
@@ -116,6 +120,7 @@ Storage: build output in release/ (git-ignored).
 - C5: `npm start` on branch ui-audit-fixes. The 17 design fixes (10 steps). Result: waiting
 - C6: `npm.cmd start` on branch ui-audit-fixes. Help > About PromptJar and Help > Check for updates (4 steps). Result: waiting
 - C7: `npm.cmd start` on branch ui-audit-fixes. Dark mode (5 steps: View > Theme each choice; sidebar button cycles; reopen keeps it; Match Windows + flip Windows' colour mode; look over cards, Add menu, a prompt, Edit, Gits, Websites, About). Result: waiting
+- C8: release/PromptJar-Setup-0.4.0.exe. Installer looks like PromptJar (welcome art, no 'for me/all users' page, 'Open PromptJar' at the end); after it opens, What's new 0.4.0 shows once; Help > About shows the update line, What's new, Licences. Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
 | Id | Date | Ali's words | Status |

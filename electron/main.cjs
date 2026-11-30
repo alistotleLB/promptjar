@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const store = require('./store.cjs');
 const updater = require('./updater.cjs');
+const changelog = require('./changelog.cjs');
 const github = require('./github.cjs');
 const repolink = require('../src/repolink.js');
 const sitelink = require('../src/sitelink.js');
@@ -30,7 +31,8 @@ let closeTimer = null;
 /* ---------- small settings file (update preference) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
 let settings = { autoUpdate: true, theme: 'system' };
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && s.whatsNew && typeof s.whatsNew.version === 'string' && Array.isArray(s.whatsNew.notes)) settings.whatsNew = { version: s.whatsNew.version, notes: s.whatsNew.notes.map(String).slice(0, 12) }; } catch (e) { /* first run */ } }
+let hadSettings = false; /* false on a fresh install: no What's new then */
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ } }
 function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); } catch (e) { console.error('PromptJar: settings', e); } }
 
 function plainError(e) {
@@ -42,27 +44,26 @@ function plainError(e) {
 }
 const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
 
-/* ---------- PromptJar's own dialogs (About, updates): drawn by the page in the app's style ----------
+/* ---------- PromptJar's own dialogs (About, updates, What's new): always drawn by the page in the app's style ----------
  * spec: { kind, eyebrow, title, detail, notes[], buttons[{ id, label, style }], ... }. Resolves to the chosen button id,
- * or null if the dialog was closed or replaced by a newer one. Before the page is ready, a plain Windows box is used. */
-let pageReady = false, dlgSeq = 0;
+ * or null if the dialog was closed or replaced by a newer one. Never a Windows message box (no alert sound, no plain look):
+ * a dialog asked before the page is ready waits and is shown as soon as it is. */
+let pageReady = false, dlgSeq = 0, dlgQueued = null;
 const dlgWait = new Map(); /* id -> { res, ids: the button ids offered } */
-function dropDialogs() { for (const [k, w] of dlgWait) { dlgWait.delete(k); w.res(null); } }
+function dropDialogs() {
+  for (const [k, w] of dlgWait) { dlgWait.delete(k); w.res(null); }
+  if (dlgQueued) { const q = dlgQueued; dlgQueued = null; q.res(null); }
+}
+function sendDialog(spec, res) {
+  const id = ++dlgSeq;
+  dlgWait.set(id, { res, ids: (spec.buttons || []).map(b => b.id) });
+  send('pj:dialog', { id, ...spec });
+}
 function pageDialog(spec) {
   dropDialogs(); /* a newer dialog replaces an unanswered one */
-  if (!win || win.isDestroyed() || !pageReady) return nativeDialog(spec);
-  const id = ++dlgSeq;
-  const ids = (spec.buttons || []).map(b => b.id);
-  return new Promise(res => { dlgWait.set(id, { res, ids }); send('pj:dialog', { id, ...spec }); });
+  return new Promise(res => { if (win && !win.isDestroyed() && pageReady) sendDialog(spec, res); else dlgQueued = { spec, res }; });
 }
-async function nativeDialog(spec) {
-  if (spec.kind === 'checking' || spec.kind === 'downloading') return null; /* progress-only: nothing to ask */
-  const btns = (spec.buttons || [{ id: 'ok', label: 'OK' }]).slice().reverse(); /* Windows puts the main choice first */
-  const notes = spec.notes && spec.notes.length ? '\n\nWhat’s new:\n' + spec.notes.map(n => '• ' + n).join('\n') : '';
-  const o = { type: spec.kind === 'warn' ? 'warning' : 'info', title: 'PromptJar', message: spec.title || 'PromptJar', detail: (spec.kind === 'about' ? 'Version ' + spec.version + '\nYour library: ' + spec.path : (spec.detail || '')) + notes, buttons: btns.map(b => b.label), defaultId: 0, cancelId: btns.length - 1 };
-  const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, o) : await dialog.showMessageBox(o);
-  return btns[r.response] ? btns[r.response].id : null;
-}
+function flushQueuedDialog() { if (dlgQueued && pageReady) { const q = dlgQueued; dlgQueued = null; sendDialog(q.spec, q.res); } }
 ipcMain.on('pj:dialog-answer', (e, id, choice) => {
   if (!win || e.sender !== win.webContents) return;
   if (!Number.isSafeInteger(id)) return;
@@ -71,14 +72,32 @@ ipcMain.on('pj:dialog-answer', (e, id, choice) => {
   dlgWait.delete(id); w.res(choice);
 });
 function showAbout() {
-  pageDialog({ kind: 'about', title: 'PromptJar', version: app.getVersion(), path: DATA_FILE, buttons: [{ id: 'check', label: 'Check for updates', style: 'ghost' }, { id: 'ok', label: 'Done', style: 'ink' }] })
-    .then(r => { if (r === 'check') updater.checkNow(true); });
+  const st = updater.getStatus();
+  const buttons = [{ id: 'news', label: 'What’s new', style: 'ghost' },
+    st.state === 'ready' ? { id: 'restart', label: 'Restart to update', style: 'orange' } : { id: 'check', label: 'Check for updates', style: 'ghost' },
+    { id: 'ok', label: 'Done', style: 'ink' }];
+  pageDialog({ kind: 'about', title: 'PromptJar', version: app.getVersion(), path: DATA_FILE, update: st, autoUpdate: settings.autoUpdate, buttons })
+    .then(r => { if (r === 'check') updater.checkNow(true); else if (r === 'restart') updater.restart(); else if (r === 'news') showWhatsNew(false, true).then(x => { if (x === 'back') showAbout(); }); });
 }
-/* after an update installs, the first start shows what's new in it (once) */
+/* What's new in this version, from CHANGELOG.md (shipped inside the app, works offline) */
+function showWhatsNew(afterUpdate, fromAbout) {
+  const v = app.getVersion();
+  return pageDialog({ kind: 'updated', eyebrow: afterUpdate ? 'Updated' : 'What’s new', title: afterUpdate ? 'Welcome to PromptJar ' + v : 'PromptJar ' + v,
+    detail: afterUpdate ? 'Here’s what’s new in this version.' : '', version: v, notes: changelog.read(v),
+    buttons: afterUpdate ? [{ id: 'ok', label: 'Let’s go', style: 'orange' }] : [...(fromAbout ? [{ id: 'back', label: 'Back', style: 'ghost' }] : []), { id: 'ok', label: 'Done', style: 'ink' }] });
+}
+/* the first start of a newer version shows its What's new once. Never on a fresh install (no settings file yet).
+ * A settings file without lastVersion comes from 0.3.0 or older: that is an update too. */
+let whatsNewDue = false;
+function noteVersion() {
+  const v = app.getVersion(), last = settings.lastVersion;
+  whatsNewDue = hadSettings && (!last || changelog.compare(v, last) > 0);
+  if (last !== v) { settings.lastVersion = v; saveSettings(); }
+}
 function showWhatsNewOnce() {
-  const w = settings.whatsNew;
-  if (!w || w.version !== app.getVersion()) return;
-  setTimeout(() => pageDialog({ kind: 'updated', eyebrow: 'Updated', title: 'Welcome to PromptJar ' + w.version, detail: w.notes.length ? 'Here’s what’s new in this version.' : 'You’re on the newest version.', version: w.version, notes: w.notes, buttons: [{ id: 'ok', label: 'Let’s go', style: 'orange' }] }).then(() => { if (settings.whatsNew === w) { delete settings.whatsNew; saveSettings(); } }), 900);
+  if (!whatsNewDue) return;
+  whatsNewDue = false;
+  setTimeout(() => showWhatsNew(true), 900);
 }
 /* ---------- theme: Match Windows / Light / Dark (View > Theme, or the sidebar button) ---------- */
 const windowBg = () => theme.windowBackground(settings.theme, nativeTheme.shouldUseDarkColors);
@@ -256,6 +275,7 @@ function buildMenu() {
     { label: 'Help', submenu: [
       { id: 'check-updates', label: 'Check for updates…', click: () => updater.checkNow(true) },
       { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
+      { id: 'whats-new', label: 'What’s new', click: () => showWhatsNew(false) },
       { type: 'separator' },
       { id: 'about', label: 'About PromptJar', click: () => showAbout() },
     ] },
@@ -301,7 +321,7 @@ function createWindow() {
   const wc = win.webContents;
   win.once('ready-to-show', () => { if (!quiet.on && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
   wc.on('did-start-loading', () => { pageReady = false; dropDialogs(); });
-  wc.on('did-finish-load', () => { pageReady = true; showWhatsNewOnce(); });
+  wc.on('did-finish-load', () => { pageReady = true; flushQueuedDialog(); showWhatsNewOnce(); });
   wc.on('render-process-gone', () => { pageReady = false; dropDialogs(); });
   wc.on('will-navigate', e => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -336,8 +356,8 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); quiet.focus(win); } });
   app.whenReady().then(() => {
     app.setAppUserModelId('app.promptjar.desktop');
-    loadSettings(); nativeTheme.themeSource = settings.theme; hardenSession(session.defaultSession);
-    updater.init({ getWin: () => win, getSettings: () => settings, ask: pageDialog, progress: pct => send('pj:dialog-progress', pct), rememberNotes: r => { settings.whatsNew = { version: r.version, notes: r.notes }; saveSettings(); } });
+    loadSettings(); noteVersion(); nativeTheme.themeSource = settings.theme; hardenSession(session.defaultSession);
+    updater.init({ getWin: () => win, getSettings: () => settings, ask: pageDialog, progress: pct => send('pj:dialog-progress', pct), status: st => send('pj:update-status', st) });
     buildMenu();
     createWindow();
     updater.scheduleAutoCheck();

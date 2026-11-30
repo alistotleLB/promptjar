@@ -782,7 +782,7 @@ const menuClick = (a, id) => a.app.evaluate(({ Menu }, id) => Menu.getApplicatio
 const dlgText = page => page.textContent('#dlgOverlay.open .modal');
 const FAKE_NOTES = '<h2>What&#39;s new</h2><ul><li>Faster <strong>search</strong></li><li>Right-click menus on cards</li></ul><p><strong>Full Changelog</strong>: v0.3.0...v9.9.0</p>';
 
-t('About is a PromptJar window: version, where the library is, and it closes with Escape', async () => {
+t('About is a PromptJar window: version, library, update line, licences, and it closes with Escape', async () => {
   const a = await launch();
   await menuClick(a, 'about');
   await a.page.waitForSelector('#dlgOverlay.open');
@@ -791,34 +791,73 @@ t('About is a PromptJar window: version, where the library is, and it closes wit
   assert.match(txt, new RegExp('Version ' + ver.replace(/\./g, '\\.')));
   assert.equal(await a.page.textContent('.about-path'), a.file);
   assert.match(txt, /Private by design/);
-  assert.equal(await a.page.evaluate(() => document.activeElement.textContent), 'Done');
+  assert.match(txt, /© 2026 Ali Chehade Farhat/);
+  assert.equal(await a.page.textContent('.about-upd-text'), 'Updates work in the installed app.');
+  assert.deepEqual(await a.page.$$eval('#dlgActions .btn', b => b.map(x => x.textContent)), ['What’s new', 'Check for updates', 'Done']);
+  assert.ok(await a.page.$eval('#aboutLic', e => e.hidden));
+  await a.page.click('[data-dlg-lic]');
+  assert.match(await a.page.textContent('#aboutLic'), /Electron.*MIT.*Figtree/s);
+  assert.equal(await a.page.evaluate(() => document.activeElement.textContent), 'Licences');
   await a.page.keyboard.press('Escape');
   await a.page.waitForSelector('#dlgOverlay:not(.open)', { state: 'attached' });
+  /* What's new from About shows this version's CHANGELOG items, and Back returns to About */
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  await a.page.click('[data-dlg-answer="news"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated');
+  const items = await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent));
+  assert.ok(items.length >= 1 && items.length <= 5, items.join(' | '));
+  await a.page.click('[data-dlg-answer="back"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  await a.page.keyboard.press('Escape');
   assert.deepEqual(a.errors, []);
   kill(a.app);
 });
 
-t('update available: What is new list, download with progress, then ready to restart', async () => {
-  const profile = path.join(tmp, 'profile-up');
-  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', notes: FAKE_NOTES, autoDelay: 600000 }) }, profile);
-  await menuClick(a, 'check-updates');
+t('update found: it downloads by itself, then Restart to update with See what is new; About shows each step', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', notes: FAKE_NOTES, autoDelay: 600000 }) });
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  assert.equal(await a.page.textContent('.about-upd-text'), 'PromptJar checks for updates each time it starts.');
+  await a.page.click('[data-dlg-answer="check"]');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-checking');
-  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
-  const items = await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent));
-  assert.deepEqual(items, ['Faster search', 'Right-click menus on cards']);
-  assert.match(await dlgText(a.page), /PromptJar 9\.9\.0 is here/);
-  assert.equal(await a.page.evaluate(() => document.activeElement.textContent), 'Download update');
-  await a.page.click('[data-dlg-answer="download"]');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-downloading');
+  await a.page.click('[data-dlg-answer="hide"]');
+  /* About shows the download going on */
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  assert.match(await a.page.textContent('.about-upd-text'), /^Downloading 9\.9\.0… \d+%$/);
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
   assert.match(await dlgText(a.page), /9\.9\.0 is ready/);
+  assert.deepEqual(await a.page.$$eval('#dlgActions .btn', b => b.map(x => x.textContent)), ['Later', 'See what’s new', 'Restart to update']);
+  assert.equal(await a.page.evaluate(() => document.activeElement.textContent), 'Restart to update');
+  await a.page.click('[data-dlg-answer="news"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
+  assert.deepEqual(await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent)), ['Faster search', 'Right-click menus on cards']);
+  await a.page.click('[data-dlg-answer="back"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready');
   await a.page.click('[data-dlg-answer="later"]');
   await a.page.waitForSelector('#dlgOverlay:not(.open)', { state: 'attached' });
-  const saved = JSON.parse(fs.readFileSync(path.join(profile, 'promptjar-settings.json'), 'utf8'));
-  assert.deepEqual(saved.whatsNew, { version: '9.9.0', notes: ['Faster search', 'Right-click menus on cards'] });
-  /* asking again goes straight to "ready" */
+  /* About now offers Restart to update; asking again goes straight to "ready" */
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  assert.equal(await a.page.textContent('.about-upd-text'), 'PromptJar 9.9.0 is ready. Restart to update.');
+  assert.ok(await a.page.$('[data-dlg-answer="restart"]'));
+  await a.page.keyboard.press('Escape');
   await menuClick(a, 'check-updates');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready');
+  await a.page.keyboard.press('Escape');
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('the automatic check downloads quietly and then offers Restart to update', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300 }) });
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  await a.page.click('[data-dlg-answer="news"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
+  assert.match(await a.page.textContent('.whats-new'), /No details were written/);
+  assert.ok(await a.page.$('[data-dlg-answer="github"]'));
   await a.page.keyboard.press('Escape');
   assert.deepEqual(a.errors, []);
   kill(a.app);
@@ -841,25 +880,29 @@ t('up to date and could-not-check messages are PromptJar windows too', async () 
   kill(c.app);
 });
 
-t('after an update, the first start shows what is new once', async () => {
-  const profile = path.join(tmp, 'profile-after');
-  fs.mkdirSync(profile, { recursive: true });
-  const a0 = await launch(null, null, path.join(tmp, 'profile-ver'));
-  const ver = await a0.app.evaluate(({ app }) => app.getVersion());
-  kill(a0.app);
-  fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify({ autoUpdate: true, whatsNew: { version: ver, notes: ['A calmer look', 'Search jumps to the first result'] } }));
-  const a = await launch(null, null, profile);
-  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 });
-  assert.match(await dlgText(a.page), new RegExp('Welcome to PromptJar ' + ver.replace(/\./g, '\\.')));
-  assert.deepEqual(await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent)), ['A calmer look', 'Search jumps to the first result']);
-  await a.page.click('[data-dlg-answer="ok"]');
-  kill(a.app);
-  const saved = JSON.parse(fs.readFileSync(path.join(profile, 'promptjar-settings.json'), 'utf8'));
-  assert.equal(saved.whatsNew, undefined);
-  const b = await launch(null, null, profile);
+t('after an update, the first start shows the CHANGELOG once; never on a fresh install', async () => {
+  const fresh = path.join(tmp, 'profile-fresh');
+  const f = await launch(null, null, fresh);
+  const ver = await f.app.evaluate(({ app }) => app.getVersion());
   await sleep(1500);
-  assert.equal(await b.page.$('#dlgOverlay.open'), null);
-  kill(b.app);
+  assert.equal(await f.page.$('#dlgOverlay.open'), null);
+  kill(f.app);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fresh, 'promptjar-settings.json'), 'utf8')).lastVersion, ver);
+  for (const before of [{ autoUpdate: true, lastVersion: '0.0.1' }, { autoUpdate: true } /* 0.3.0 had no lastVersion */]) {
+    const profile = fs.mkdtempSync(path.join(tmp, 'profile-after-'));
+    fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify(before));
+    const a = await launch(null, null, profile);
+    await a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 });
+    assert.match(await dlgText(a.page), new RegExp('Welcome to PromptJar ' + ver.replace(/\./g, '\\.')));
+    const items = await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent));
+    assert.ok(items.length >= 1 && items.length <= 5, items.join(' | '));
+    await a.page.click('[data-dlg-answer="ok"]');
+    kill(a.app);
+    const b = await launch(null, null, profile);
+    await sleep(1500);
+    assert.equal(await b.page.$('#dlgOverlay.open'), null);
+    kill(b.app);
+  }
 });
 
 /* theme: Playwright pretends the system is light unless told otherwise, so these tests switch that off */

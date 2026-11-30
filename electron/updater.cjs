@@ -1,9 +1,11 @@
 /* PromptJar updates, adapted from ShotRef's updater. Checks the GitHub releases of alistotleLB/promptjar
  * (package.json "build.publish"). While that repo is private, installed copies can't see it: the automatic check then
- * fails silently, and "Check for updates…" says it couldn't reach the update page.
- * Flow: check -> "update available" + What's new -> download (progress in the dialog and the taskbar)
- * -> "restart now" or "install when I close". The portable .exe can't replace itself, so it only offers the download page.
- * Every message is shown by the page in PromptJar's own style (ctx.ask), not as a Windows message box.
+ * fails silently, and "Check for updates…" says there's no published update yet.
+ * Flow: check (on start, and Help > Check for updates / About) -> the update downloads in the background (progress in
+ * About, the taskbar, and a window when asked by hand) -> "Restart to update" / "See what's new" / Later (Later installs
+ * it the next time PromptJar closes). The portable .exe can't replace itself, so it only offers the download page.
+ * getStatus() feeds the update line in About; every change is also pushed through ctx.status.
+ * Every message is shown by the page in PromptJar's own style (ctx.ask), never as a Windows message box.
  * Tests: PROMPTJAR_TEST_UPDATE (source runs only, never in the installed app) fakes GitHub's answer, see fakeUpdater(). */
 const { app, shell } = require('electron');
 const { whatsNew } = require('./releasenotes.cjs');
@@ -15,6 +17,7 @@ const AUTO_DELAY_MS = 8000;
 let ctx = null;
 let busy = false;
 let installOnClose = false;
+let found = null;      /* { version, notes } while it downloads */
 let ready = null;      /* { version, notes } once downloaded */
 let updater = null;
 
@@ -23,13 +26,19 @@ const available = () => app.isPackaged || !!fake;
 const ask = spec => ctx.ask(spec);
 const setProgress = v => { const w = ctx && ctx.getWin(); if (w && !w.isDestroyed()) w.setProgressBar(v); };
 
+/* what About shows: { state: 'source' | 'portable' | 'idle' | 'checking' | 'uptodate' | 'downloading' | 'ready' | 'error', version?, percent? } */
+let status = null;
+const baseStatus = () => ({ state: !available() ? 'source' : PORTABLE ? 'portable' : 'idle' });
+function setStatus(s) { status = s; if (ctx && ctx.status) ctx.status(status); }
+const getStatus = () => status || baseStatus();
+
 /* the page session blocks all network; let through only the main process's own requests to GitHub */
 function allowsRequest(d) {
   if (d.webContentsId) return false;
   return /^https:\/\/([\w-]+\.)*(github\.com|githubusercontent\.com)\//i.test(d.url);
 }
 
-/* test stand-in for electron-updater: { version, notes, fail, downloadFail } */
+/* test stand-in for electron-updater: { version, notes, fail, downloadFail, autoDelay } */
 function fakeUpdater() {
   const listeners = {};
   return {
@@ -53,7 +62,7 @@ function init(c) {
   if (fake) updater = fakeUpdater();
   else {
     updater = require('electron-updater').autoUpdater;
-    updater.autoDownload = false;
+    updater.autoDownload = false; /* PromptJar starts the download itself, see download() */
     updater.autoInstallOnAppQuit = false;
     updater.allowPrerelease = false;
     updater.logger = { info() {}, warn: console.warn, error: console.error, debug() {} };
@@ -61,6 +70,7 @@ function init(c) {
   updater.on('download-progress', p => {
     const v = Math.max(0, Math.min(1, (p.percent || 0) / 100));
     setProgress(v); if (ctx.progress) ctx.progress(Math.round(v * 100));
+    if (found) setStatus({ state: 'downloading', version: found.version, percent: Math.round(v * 100) });
   });
 }
 
@@ -74,48 +84,87 @@ function plainReason(e) {
 const OK = [{ id: 'ok', label: 'OK', style: 'ink' }];
 
 async function checkNow(manual) {
-  if (busy) { if (manual) await ask({ kind: 'info', eyebrow: 'Updates', title: 'Already checking', detail: 'PromptJar is already looking for an update. Try again in a moment.', buttons: OK }); return; }
+  if (busy) {
+    if (!manual) return;
+    if (found) showDownloading();
+    else await ask({ kind: 'info', eyebrow: 'Updates', title: 'Already checking', detail: 'PromptJar is already looking for an update. Try again in a moment.', buttons: OK });
+    return;
+  }
   if (!available()) { if (manual) await ask({ kind: 'info', eyebrow: 'Updates', title: 'Updates work in the installed app', detail: 'This copy of PromptJar is running from its source files, so it can’t update itself.', buttons: OK }); return; }
   if (ready) { await offerRestart(ready); return; }
   busy = true;
+  setStatus({ state: 'checking' });
   if (manual) ask({ kind: 'checking', eyebrow: 'Updates', title: 'Looking for updates…', detail: 'Checking GitHub for a newer PromptJar.', buttons: [{ id: 'hide', label: 'Hide', style: 'ghost' }] });
   let info = null;
   try { const r = await updater.checkForUpdates(); info = r && r.isUpdateAvailable ? r.updateInfo : null; }
   catch (e) {
     busy = false;
+    setStatus({ state: 'error' });
     if (manual) await ask({ kind: 'warn', eyebrow: 'Updates', title: 'Couldn’t check for updates', detail: plainReason(e), buttons: OK });
     return;
   }
   busy = false;
-  if (!info) { if (manual) await ask({ kind: 'ok', eyebrow: 'Updates', title: 'You’re up to date', detail: 'You have PromptJar ' + app.getVersion() + ', the newest version.', buttons: OK }); return; }
-  await offerUpdate(info);
-}
-
-async function offerUpdate(info) {
-  const notes = whatsNew(info.releaseNotes);
-  const base = { kind: 'update', eyebrow: 'Update available', title: 'PromptJar ' + info.version + ' is here', version: info.version, current: app.getVersion(), notes };
-  if (PORTABLE) {
-    const r = await ask({ ...base, detail: 'You have ' + app.getVersion() + '. This portable copy can’t update itself: download the new one from the release page.', buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'page', label: 'Open download page', style: 'orange' }] });
-    if (r === 'page') shell.openExternal(RELEASES_PAGE);
+  if (!info) {
+    setStatus({ state: 'uptodate' });
+    if (manual) await ask({ kind: 'ok', eyebrow: 'Updates', title: 'You’re up to date', detail: 'You have PromptJar ' + app.getVersion() + ', the newest version.', buttons: OK });
     return;
   }
-  const r = await ask({ ...base, detail: 'You have ' + app.getVersion() + '. The update downloads in the background, and your prompts, gits and websites aren’t touched.', buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'download', label: 'Download update', style: 'orange' }] });
-  if (r !== 'download') return;
-  busy = true;
-  if (!fake) updater.autoInstallOnAppQuit = true; /* Later = install when PromptJar closes */
-  ask({ kind: 'downloading', eyebrow: 'Updating', title: 'Downloading ' + info.version + '…', detail: 'You can keep working. PromptJar tells you when it’s ready.', progress: 0, buttons: [{ id: 'hide', label: 'Keep working', style: 'ghost' }] });
+  const notes = whatsNew(info.releaseNotes);
+  if (PORTABLE) { setStatus({ state: 'portable', version: info.version }); await offerPortable(info.version, notes); return; }
+  await download({ version: info.version, notes }, manual);
+}
+
+/* the portable .exe can't replace itself: it only points to the download page */
+async function offerPortable(version, notes) {
+  const r = await ask({ kind: 'update', eyebrow: 'Update available', title: 'PromptJar ' + version + ' is here', version, current: app.getVersion(), notes,
+    detail: 'You have ' + app.getVersion() + '. This portable copy doesn’t update itself: download the new one from the release page.',
+    buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'page', label: 'Open download page', style: 'orange' }] });
+  if (r === 'page') shell.openExternal(RELEASES_PAGE);
+}
+
+function showDownloading() {
+  ask({ kind: 'downloading', eyebrow: 'Updating', title: 'Downloading ' + found.version + '…', detail: 'You can keep working. PromptJar tells you when it’s ready.', progress: (status && status.percent) || 0, buttons: [{ id: 'hide', label: 'Keep working', style: 'ghost' }] });
+}
+
+/* an update was found: it downloads in the background, then PromptJar offers to restart */
+async function download(info, manual) {
+  busy = true; found = info;
+  setStatus({ state: 'downloading', version: info.version, percent: 0 });
+  if (manual) showDownloading();
   try { await updater.downloadUpdate(); }
-  catch (e) { busy = false; setProgress(-1); await ask({ kind: 'warn', eyebrow: 'Updating', title: 'The update didn’t download', detail: plainReason(e), buttons: OK }); return; }
-  busy = false; setProgress(-1);
-  ready = { version: info.version, notes };
-  if (ctx.rememberNotes) ctx.rememberNotes(ready);
+  catch (e) {
+    busy = false; found = null; setProgress(-1);
+    setStatus({ state: 'error' });
+    if (manual) await ask({ kind: 'warn', eyebrow: 'Updating', title: 'The update didn’t download', detail: plainReason(e), buttons: OK });
+    return;
+  }
+  busy = false; found = null; setProgress(-1);
+  ready = info;
+  if (!fake) updater.autoInstallOnAppQuit = true; /* Later = it installs the next time PromptJar closes */
+  setStatus({ state: 'ready', version: info.version });
   await offerRestart(ready);
 }
 
+/* "Restart to update", with "See what's new" next to it (the release notes GitHub sent, or a link if there are none) */
 async function offerRestart(r0) {
-  const r = await ask({ kind: 'ready', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version + ' is ready', detail: 'Restart now to switch, or choose Later: it installs the next time you close PromptJar.', buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'restart', label: 'Restart now', style: 'orange' }] });
-  if (!fake) updater.autoInstallOnAppQuit = true;
-  if (r === 'restart') { installOnClose = true; const w = ctx.getWin(); if (w && !w.isDestroyed()) w.close(); else install(); }
+  for (;;) {
+    let choice = await ask({ kind: 'ready', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version + ' is ready', detail: 'Restart to switch now, or choose Later: it installs the next time you close PromptJar.',
+      buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'news', label: 'See what’s new', style: 'ghost' }, { id: 'restart', label: 'Restart to update', style: 'orange' }] });
+    if (choice === 'news') {
+      const none = !r0.notes || !r0.notes.length;
+      choice = await ask({ kind: 'update', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version, version: r0.version, current: app.getVersion(), notes: r0.notes || [],
+        buttons: [{ id: none ? 'github' : 'back', label: none ? 'See it on GitHub' : 'Back', style: 'ghost' }, { id: 'later', label: 'Later', style: 'ghost' }, { id: 'restart', label: 'Restart to update', style: 'orange' }] });
+      if (choice === 'github') { shell.openExternal(RELEASES_PAGE); continue; }
+      if (choice === 'back') continue;
+    }
+    if (choice === 'restart') restart();
+    return;
+  }
+}
+function restart() {
+  if (!ready) return;
+  installOnClose = true;
+  const w = ctx.getWin(); if (w && !w.isDestroyed()) w.close(); else install();
 }
 
 const installRequested = () => installOnClose && !!ready;
@@ -126,4 +175,4 @@ function scheduleAutoCheck() {
   setTimeout(() => { if (ctx.getSettings().autoUpdate) checkNow(false).catch(() => {}); }, fake && fake.autoDelay ? fake.autoDelay : AUTO_DELAY_MS).unref();
 }
 
-module.exports = { init, checkNow, scheduleAutoCheck, allowsRequest, installRequested, install };
+module.exports = { init, checkNow, scheduleAutoCheck, allowsRequest, installRequested, install, restart, getStatus };

@@ -1,6 +1,6 @@
 {
   "name": "promptjar",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "PromptJar: a playful library for your AI prompts, GitHub repos and websites, kept in colored jars",
   "main": "electron/main.cjs",
   "private": true,
@@ -11,7 +11,9 @@
     "test": "node --test \"test/*.test.cjs\"",
     "test:desktop": "node test/desktop.cjs",
     "icon": "electron scripts/make-icon.cjs",
-    "dist:win": "electron-builder --win --publish never"
+    "dist:win": "electron-builder --win --publish never",
+    "installer-art": "electron scripts/make-installer-art.cjs",
+    "visual": "node test/visual.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
@@ -26,18 +28,45 @@
   "build": {
     "appId": "app.promptjar.desktop",
     "productName": "PromptJar",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["electron/**/*", "src/**/*", "build/icon.png", "package.json"],
-    "win": { "icon": "build/icon.png", "target": ["nsis", "portable"] },
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "build/icon.png",
+      "CHANGELOG.md",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "PromptJar-Setup-${version}.exe"
+      "artifactName": "PromptJar-Setup-${version}.exe",
+      "include": "build/installer.nsh",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp"
     },
-    "portable": { "artifactName": "PromptJar-${version}-portable.exe" },
-    "publish": [{ "provider": "github", "owner": "alistotleLB", "repo": "promptjar" }]
+    "portable": {
+      "artifactName": "PromptJar-${version}-portable.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "alistotleLB",
+        "repo": "promptjar"
+      }
+    ]
   }
 }

@@ -409,7 +409,23 @@ const DLG_ART = {
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
-let dlg = null, dlgPending = null;
+let dlg = null, dlgPending = null, aboutAuto = true;
+const ICON_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20v-4h-4"/></svg>';
+const LICENCES = [['Electron', 'MIT licence'], ['electron-updater', 'MIT licence'], ['Bricolage Grotesque font', 'SIL Open Font Licence 1.1'], ['Figtree font', 'SIL Open Font Licence 1.1']];
+/* the update line in About (st from the main process: { state, version, percent }) */
+function updateLine(st, auto) {
+  const s = (st && st.state) || 'idle', v = (st && st.version) || '';
+  switch (s) {
+    case 'source': return 'Updates work in the installed app.';
+    case 'portable': return v ? 'PromptJar ' + v + ' is out. This portable copy doesn’t update itself: get it from GitHub.' : 'This portable copy doesn’t update itself. New versions are on GitHub.';
+    case 'checking': return 'Checking for updates…';
+    case 'uptodate': return 'You’re up to date.';
+    case 'downloading': return 'Downloading ' + v + '… ' + Math.max(0, Math.min(100, Math.round(st.percent) || 0)) + '%';
+    case 'ready': return 'PromptJar ' + v + ' is ready. Restart to update.';
+    case 'error': return 'Couldn’t check for updates. Try again later.';
+    default: return auto === false ? 'Automatic checks are off. Turn them on in the Help menu.' : 'PromptJar checks for updates each time it starts.';
+  }
+}
 function whatsNewBox(spec) {
   const box = mk('div', 'whats-new');
   box.append(mk('h3', '', 'What’s new' + (spec.version ? ' in ' + spec.version : '')));
@@ -434,9 +450,17 @@ function renderDlg(spec) {
     const show = mk('button', 'inline-link', 'Show the folder'); show.type = 'button'; show.dataset.dlgFolder = ''; lt.append(show); libRow.append(lt);
     const priv = mk('div'); priv.innerHTML = ICON_LOCK;
     const pt = mk('div'); pt.append(mk('b', '', 'Private by design'), mk('p', '', 'PromptJar never sends your prompts anywhere. It only looks up the GitHub and website links you add.')); priv.append(pt);
-    facts.append(libRow, priv);
+    const upd = mk('div', 'about-upd'); upd.innerHTML = ICON_REFRESH;
+    const ut = mk('div'); ut.append(mk('b', '', 'Updates'), mk('p', 'about-upd-text', updateLine(spec.update, spec.autoUpdate))); upd.append(ut);
+    aboutAuto = spec.autoUpdate !== false;
+    facts.append(libRow, priv, upd);
     const center = mk('div', 'about-head'); center.append(mark, mk('span', 'about-ver', 'Version ' + (spec.version || '')), mk('p', 'about-tag', 'A playful library for your AI prompts, GitHub repos and websites, kept in colored jars.'));
-    body.append(center, facts);
+    const foot = mk('div', 'about-foot');
+    const lic = mk('button', 'inline-link', 'Licences'); lic.type = 'button'; lic.dataset.dlgLic = ''; lic.setAttribute('aria-expanded', 'false'); lic.setAttribute('aria-controls', 'aboutLic');
+    foot.append(mk('span', '', '© 2026 Ali Chehade Farhat'), lic);
+    const list = mk('ul', 'about-lic'); list.id = 'aboutLic'; list.hidden = true;
+    LICENCES.forEach(([name, what]) => { const li = mk('li'); li.append(mk('b', '', name), mk('span', '', what)); list.append(li); });
+    body.append(center, facts, foot, list);
   }
   if (kind === 'update') {
     const v = mk('div', 'dlg-versions'); v.setAttribute('aria-label', 'From version ' + (spec.current || '') + ' to ' + (spec.version || ''));
@@ -469,6 +493,7 @@ function answerDlg(choice) {
 }
 if (api.onDialog) {
   api.onDialog(spec => { if (!spec || typeof spec !== 'object') return; dlgPending = null; showDlg(spec); });
+  if (api.onUpdateStatus) api.onUpdateStatus(st => { const el = $('#dlgOverlay.open .about-upd-text'); if (el && dlg && dlg.kind === 'about') el.textContent = updateLine(st, aboutAuto); });
   api.onDialogProgress(pct => {
     if (!dlg || dlg.kind !== 'downloading' || !$('#dlgBar')) return;
     const v = Math.max(0, Math.min(100, Math.round(pct) || 0)); $('#dlgBar').value = v; $('#dlgPct').textContent = v + '%';
@@ -1099,6 +1124,7 @@ document.addEventListener('click', e => {
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
   if (t.closest('[data-dlg-answer]')) { const c = t.closest('[data-dlg-answer]').dataset.dlgAnswer; answerDlg(c); closeOverlays(); return; }
   if (t.closest('[data-dlg-folder]')) { api.showDataFolder(); return; }
+  if (t.closest('[data-dlg-lic]')) { const b = t.closest('[data-dlg-lic]'), l = $('#aboutLic'); l.hidden = !l.hidden; b.setAttribute('aria-expanded', String(!l.hidden)); if (!l.hidden) l.scrollIntoView({ block: 'nearest' }); return; }
 });
 let downOn = null;
 let preDownFocus = null;

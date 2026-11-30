@@ -401,3 +401,16 @@ select{cursor:pointer}
 /* links in the yellow duplicate notice keep the notice's own text colour on hover (orange was too faint) */
 .dup .inline-link:hover{color:inherit}
 }
+.about-foot{display:flex;justify-content:center;align-items:center;gap:12px;margin:-6px 0 16px;font-size:13px;color:var(--muted)}
+.about-foot .inline-link{font-size:13px}
+.about-lic{list-style:none;margin:-4px 0 18px;padding:12px 16px;background:var(--surface);border:2px solid var(--line);border-radius:var(--r-md);display:grid;gap:6px;font-size:13px}
+.about-lic li{display:flex;justify-content:space-between;gap:12px}
+.about-lic span{color:var(--muted)}
+.about-lic[hidden]{display:none}
+/* three choices (About, update ready, What's new before updating) sit on one row */
+.modal.dlg:has(.modal-actions .btn:nth-child(3)){width:min(560px,100%)}
+.dlg .modal-actions:has(.btn:nth-child(3)){flex-wrap:nowrap}
+.dlg .modal-actions:has(.btn:nth-child(3)) .btn{min-width:0;flex:1 1 0;white-space:nowrap}
+.dlg-k-about .dlg-art svg{width:72px;height:72px}
+.dlg-k-about .about-facts > div{padding:10px 16px}
+.dlg-k-about .about-tag{margin-bottom:14px}

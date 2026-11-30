@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('promptjar', {
   /* PromptJar's own dialogs (About, updates) asked by the main process; answer with the chosen button id or null */
   onDialog: cb => ipcRenderer.on('pj:dialog', (e, spec) => cb(spec)),
   onDialogProgress: cb => ipcRenderer.on('pj:dialog-progress', (e, pct) => cb(Number(pct))),
+  /* the update line in About: { state, version?, percent? } */
+  onUpdateStatus: cb => ipcRenderer.on('pj:update-status', (e, st) => cb(st && typeof st === 'object' ? { state: String(st.state || ''), version: st.version ? String(st.version) : '', percent: Number(st.percent) || 0 } : null)),
   answerDialog: (id, choice) => ipcRenderer.send('pj:dialog-answer', Number(id), choice == null ? null : String(choice)),
   /* mode: 'close' (the window wants to close) or 'now' (Windows is shutting down: just save) */
   onFlush: cb => ipcRenderer.on('pj:flush', (e, mode) => { if (mode === 'close') ipcRenderer.send('pj:flush-ack'); cb(mode === 'close' ? 'close' : 'now'); }),
