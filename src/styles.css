@@ -17,11 +17,11 @@
   --solid:#1F2230; --solid-hover:#363A4D; --on-solid:#FFFFFF;
   --card-btn:#1F2230; --card-btn-hover:#363A4D; --card-btn-ink:#FFFFFF; --card-btn-line:transparent; --card-btn-line-hover:transparent;
   /* accents */
-  --orange:#F2683C; --btn-orange:#C8481F; --btn-orange-hover:#B03D18; --on-accent:#FFFFFF; --danger:#B3261E; --danger-hover:#951E17; --ok:#1F7A4B;
+  --orange:#F2683C; --btn-orange:#C8481F; --btn-orange-hover:#B03D18; --on-accent:#FFFFFF; --danger:#B3261E; --danger-fill:#B3261E; --danger-hover:#951E17; --ok:#1F7A4B; --ok-fill:#1F7A4B; --accent-text:#C8481F;
   --link-hover:#A33A17; --warn-ink:#8A5A00; --blank-bg:#FBE7A6; --blank-ink:#6B4E05; --toast-ok:#7FE0A8; --toast-err:#FF9C8F;
   /* tints and shadows */
   --tint-1:rgba(31,34,48,.06); --tint-2:rgba(31,34,48,.08); --overlay:rgba(31,34,48,.45); --shadow-soft:rgba(31,34,48,.15);
-  --card-lift:0 6px 0 #1F2230; --search-shadow:0 5px 0 #1F2230; --search-focus-shadow:0 5px 0 #F2683C; --search-line:2.5px;
+  --card-lift:0 6px 0 #1F2230; --search-shadow:0 5px 0 #1F2230; --search-focus-shadow:0 5px 0 #F2683C; --search-line:2.5px; --pop-shadow:#1F2230;
   /* jar colours: background + readable ink on it */
   --peach:#FDD6C4; --peach-ink:#8A3414; --mint:#CDEBD9; --mint-ink:#1E5B3A; --butter:#FBE7A6; --butter-ink:#6B4E05;
   --pink:#F6D3E9; --pink-ink:#7D2358; --sky:#D3E3F9; --sky-ink:#1F4A80; --lilac:#E3DAF7; --lilac-ink:#4B2E83;
@@ -31,6 +31,29 @@
   --r-lg:22px; --r-md:14px; --r-pill:999px;
   --display:"Bricolage Grotesque",system-ui,sans-serif;
   --body:"Figtree",system-ui,sans-serif;
+}
+/* ---------- dark theme: same names, dark values (chosen in View > Theme, or Windows' own setting) ---------- */
+@media (prefers-color-scheme:dark){
+:root{
+  color-scheme:dark;
+  --bg:#1A1C26; --bg-2:#20232F; --surface:#262A38; --modal-bg:#20232F;
+  --text:#F5EEE6; --muted:#B4AFA8; --preview:#D2CCC4; --placeholder:#C2BCB4; --faint:#A39F99; --star-off:#A39F99;
+  --line:rgba(245,238,230,.8); --card-line:#3E4356; --card-line-hover:#565D75; --dash:#8A8794; --empty-dash:#3E4356; --divider:#353A4C; --divider-2:#3E4356;
+  --focus:#F5EEE6; --scroll:#3E4356; --scroll-hover:#565D75;
+  --solid:#F5EEE6; --solid-hover:#E2D9CE; --on-solid:#1A1C26;
+  --card-btn:#353A4C; --card-btn-hover:#434A61; --card-btn-ink:#F5EEE6; --card-btn-line:#4A5066; --card-btn-line-hover:#F5EEE6;
+  --danger:#FF8A80; --ok:#7FD6A4; --accent-text:#F47A52;
+  --link-hover:#FF9A70; --warn-ink:#F2C46B; --blank-bg:#5C4C17; --blank-ink:#FBE7A6; --toast-ok:#1F7A4B; --toast-err:#B3261E;
+  --tint-1:rgba(245,238,230,.06); --tint-2:rgba(245,238,230,.10); --overlay:rgba(8,9,14,.6); --shadow-soft:rgba(0,0,0,.3);
+  --card-lift:0 2px 0 rgba(0,0,0,.35); --search-shadow:0 2px 0 #3E4356; --search-focus-shadow:none; --search-line:1.5px; --pop-shadow:rgba(0,0,0,.45);
+  --peach:#8A4630; --peach-ink:#FFE3D6; --mint:#2E6A4C; --mint-ink:#D9F2E3; --butter:#7A6420; --butter-ink:#FFF0C2;
+  --pink:#7E3266; --pink-ink:#FBE3F1; --sky:#2F5688; --sky-ink:#E0ECFC; --lilac:#5A4590; --lilac-ink:#EEE8FB;
+  --sand:#6E5A3C; --sand-ink:#F5EADB; --sage:#4F6330; --sage-ink:#E8F0D8;
+  --art-ink:#F5EEE6; --art-cream:#FFF6EE; --spin-track:#3E4356;
+}
+/* one cream focus ring with a thin dark gap, everywhere */
+:focus-visible{outline-width:2px;outline-offset:2px}
+.search:focus-within{outline-width:2px;outline-offset:2px;border-color:var(--text)}
 }
 .c-peach{--jar:var(--peach);--jar-ink:var(--peach-ink)}
 .c-mint{--jar:var(--mint);--jar-ink:var(--mint-ink)}
@@ -114,7 +137,7 @@ body.loading .app{visibility:hidden}
 .btn-ink:hover{background:var(--solid-hover)}
 .btn-ghost{background:var(--surface);border:2px solid var(--line)}
 .btn-ghost:hover{background:var(--bg-2)}
-.btn-danger{background:var(--danger);color:var(--on-accent)}
+.btn-danger{background:var(--danger-fill);color:var(--on-accent)}
 .btn-danger:hover{background:var(--danger-hover)}
 .btn-link{background:none;border:0;color:var(--danger);font-weight:700;padding:12px 6px;margin-right:auto}
 .btn-link:hover{text-decoration:underline}
@@ -150,7 +173,7 @@ body.loading .app{visibility:hidden}
 .card .btn{position:relative;z-index:1;width:100%;border-radius:var(--r-md);margin-top:6px}
 .card .btn-ink,.card .btn-fill{background:var(--card-btn);color:var(--card-btn-ink);box-shadow:inset 0 0 0 1.5px var(--card-btn-line)}
 .card .btn-ink:hover,.card .btn-fill:hover{background:var(--card-btn-hover);box-shadow:inset 0 0 0 1.5px var(--card-btn-line-hover)}
-.card .btn.done{background:var(--ok);color:var(--on-accent);border-color:var(--ok);box-shadow:none}
+.card .btn.done{background:var(--ok-fill);color:var(--on-accent);border-color:var(--ok-fill);box-shadow:none}
 .btn-fill{background:var(--solid);color:var(--on-solid)}
 .btn-fill:hover{background:var(--solid-hover)}
 
@@ -169,7 +192,7 @@ body.loading .app{visibility:hidden}
 .card-row{display:flex;gap:8px}
 .card .card-row .btn{margin-top:0;padding:9px 10px;font-size:14px;flex:1;min-width:0}
 .card .card-row .btn svg{width:16px;height:16px}
-.card .card-row .btn.done{background:var(--ok);color:var(--on-accent)}
+.card .card-row .btn.done{background:var(--ok-fill);color:var(--on-accent)}
 .note-box{background:var(--surface);border:2px solid var(--line);border-radius:var(--r-md);padding:14px 18px;margin:0 0 18px}
 .note-box h3{font-family:var(--display);font-size:16px;margin:0 0 4px}
 .note-box p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -190,7 +213,7 @@ body.loading .app{visibility:hidden}
 /* ---------- dialogs ---------- */
 .overlay{position:fixed;inset:0;background:var(--overlay);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
 .overlay.open{display:flex}
-.modal{background:var(--modal-bg);border:2.5px solid var(--line);border-radius:26px;box-shadow:0 8px 0 var(--line);width:min(620px,100%);max-height:calc(100vh - 40px);overflow:auto;padding:28px}
+.modal{background:var(--modal-bg);border:2.5px solid var(--line);border-radius:26px;box-shadow:0 8px 0 var(--pop-shadow);width:min(620px,100%);max-height:calc(100vh - 40px);overflow:auto;padding:28px}
 .modal.narrow{width:min(460px,100%)}
 .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
 .modal h2{font-family:var(--display);font-weight:800;font-size:32px;letter-spacing:-.03em;line-height:1.05;margin:8px 0 0;overflow-wrap:anywhere}
@@ -273,7 +296,7 @@ select{cursor:pointer}
 /* ---------- the Add menu ---------- */
 .add-wrap{position:relative;margin-left:auto}
 #addBtn .chev{width:18px;height:18px;margin-left:-2px}
-.add-menu{position:absolute;right:0;top:calc(100% + 10px);z-index:15;background:var(--surface);border:2.5px solid var(--line);border-radius:var(--r-lg);box-shadow:0 6px 0 var(--line);padding:8px;width:280px;display:grid;gap:2px}
+.add-menu{position:absolute;right:0;top:calc(100% + 10px);z-index:15;background:var(--surface);border:2.5px solid var(--line);border-radius:var(--r-lg);box-shadow:0 6px 0 var(--pop-shadow);padding:8px;width:280px;display:grid;gap:2px}
 .add-menu[hidden]{display:none}
 .add-menu button{display:flex;align-items:center;gap:12px;border:0;background:none;border-radius:var(--r-md);padding:9px 10px;text-align:left;width:100%}
 .add-menu button:hover,.add-menu button:focus-visible{background:var(--bg-2)}
@@ -305,7 +328,7 @@ select{cursor:pointer}
 .dlg > .x{position:absolute;top:16px;right:16px}
 .dlg-art{display:flex;justify-content:center;margin:0 0 10px}
 .dlg-art svg{width:96px;height:96px;overflow:visible}
-.dlg-eyebrow{margin:0 0 4px;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--btn-orange)}
+.dlg-eyebrow{margin:0 0 4px;font-size:13px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-text)}
 .dlg-eyebrow:empty{display:none}
 .modal.dlg h2{font-size:30px;margin:0 0 8px}
 .modal.dlg .detail{margin:0 auto 18px;max-width:36ch;line-height:1.5}
@@ -349,7 +372,7 @@ select{cursor:pointer}
 .about-facts{background:var(--surface);border:2px solid var(--line);border-radius:var(--r-md);margin:0 0 20px;text-align:left}
 .about-facts > div{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:12px 16px;align-items:start}
 .about-facts > div + div{border-top:1.5px solid var(--divider)}
-.about-facts svg{width:20px;height:20px;margin-top:2px;color:var(--btn-orange)}
+.about-facts svg{width:20px;height:20px;margin-top:2px;color:var(--accent-text)}
 .about-facts b{display:block;font-size:14px;margin-bottom:2px}
 .about-facts p{margin:0;font-size:14px;color:var(--muted);line-height:1.45}
 .about-path{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;color:var(--text);overflow-wrap:anywhere;user-select:text}

@@ -26,7 +26,8 @@ function tokens(block) {
   return t;
 }
 const lightRoot = tokens(css.match(/:root\s*\{[^}]*\}/)[0]);
-const darkMedia = (css.match(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{([\s\S]*?)\n\}/) || [])[1] || '';
+const darkAt = css.search(/@media\s*\(prefers-color-scheme:\s*dark\)/);
+const darkMedia = darkAt < 0 ? '' : css.slice(darkAt);
 const darkRoot = { ...lightRoot, ...tokens((darkMedia.match(/:root\s*\{[^}]*\}/) || [''])[0]) };
 
 function rgb(v, t, bg) {
@@ -44,12 +45,12 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
 
 const TEXT = [['text', 'bg'], ['text', 'bg-2'], ['text', 'surface'], ['text', 'modal-bg'], ['muted', 'surface'], ['muted', 'bg-2'], ['muted', 'bg'], ['muted', 'modal-bg'],
   ['preview', 'surface'], ['placeholder', 'surface'], ['on-solid', 'solid'], ['on-solid', 'solid-hover'], ['card-btn-ink', 'card-btn'], ['card-btn-ink', 'card-btn-hover'],
-  ['on-accent', 'btn-orange'], ['on-accent', 'btn-orange-hover'], ['on-accent', 'danger'], ['on-accent', 'ok'], ['blank-ink', 'blank-bg'],
-  ['danger', 'surface'], ['danger', 'bg'], ['ok', 'bg'], ['warn-ink', 'modal-bg'], ['btn-orange', 'modal-bg'], ['link-hover', 'modal-bg'], ['faint', 'surface']];
+  ['on-accent', 'btn-orange'], ['on-accent', 'btn-orange-hover'], ['on-accent', 'danger-fill'], ['on-accent', 'ok-fill'], ['blank-ink', 'blank-bg'],
+  ['danger', 'surface'], ['danger', 'bg'], ['ok', 'bg'], ['warn-ink', 'modal-bg'], ['accent-text', 'modal-bg'], ['danger', 'modal-bg'], ['ok', 'modal-bg'], ['link-hover', 'modal-bg'], ['faint', 'surface']];
 const JARS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
 /* light mode must stay exactly as it was (spec), so its one known near-miss is accepted there:
  * the orange eyebrow on update messages is 4.47:1 (bold 13px). Dark must pass it. */
-const KNOWN_LIGHT = new Set(['btn-orange on modal-bg']);
+const KNOWN_LIGHT = new Set(['accent-text on modal-bg']);
 const LINES = [['line', 'surface'], ['line', 'bg'], ['focus', 'bg'], ['focus', 'surface'], ['star-off', 'surface'], ['orange', 'surface']];
 
 for (const [name, t] of [['light', lightRoot], ['dark', darkRoot]]) {
