@@ -387,24 +387,24 @@ $('#askNo').addEventListener('click', () => closeOverlays());
 
 /* ---------- PromptJar's own messages from the app (About, updates), asked by the main process ----------
  * Everything that comes from outside (titles, notes, the file path) is set as text, never as HTML. */
-const JAR_ART = '<rect x="27" y="8" width="42" height="14" rx="5" fill="#1F2230"/><path d="M18 34a12 12 0 0 1 12-12h36a12 12 0 0 1 12 12v40a14 14 0 0 1-14 14H32a14 14 0 0 1-14-14z" fill="#F2683C" stroke="#1F2230" stroke-width="3"/><rect x="30" y="44" width="36" height="8" rx="4" fill="#FFF6EE"/><rect x="30" y="60" width="24" height="8" rx="4" fill="#FFF6EE"/>';
-const SPARKS = '<path class="dlg-pop" d="M10 18l2.5 5.5L18 26l-5.5 2.5L10 34l-2.5-5.5L2 26l5.5-2.5z" fill="#FBE7A6" stroke="#1F2230" stroke-width="2" stroke-linejoin="round"/><path class="dlg-pop" d="M86 6l1.8 4.2L92 12l-4.2 1.8L86 18l-1.8-4.2L80 12l4.2-1.8z" fill="#CDEBD9" stroke="#1F2230" stroke-width="2" stroke-linejoin="round"/>';
-const badge = (fill, inner) => `<g class="dlg-pop"><circle cx="78" cy="76" r="16" fill="${fill}" stroke="#1F2230" stroke-width="3"/>${inner}</g>`;
-const B_CHECK = '<path d="m71 76 5 5 9-10" fill="none" stroke="#1F2230" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
-const B_UP = '<path d="M78 85V68m0 0-6 6m6-6 6 6" fill="none" stroke="#1F2230" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
-const B_DOWN = '<path d="M78 67v17m0 0-6-6m6 6 6-6" fill="none" stroke="#1F2230" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
-const B_BANG = '<path d="M78 67v10" stroke="#1F2230" stroke-width="3.6" stroke-linecap="round"/><circle cx="78" cy="84" r="2.3" fill="#1F2230"/>';
-const B_INFO = '<path d="M78 74v10" stroke="#1F2230" stroke-width="3.6" stroke-linecap="round"/><circle cx="78" cy="68" r="2.3" fill="#1F2230"/>';
+const JAR_ART = '<rect class="f-art-ink" x="27" y="8" width="42" height="14" rx="5"/><path class="f-orange s-art-ink" d="M18 34a12 12 0 0 1 12-12h36a12 12 0 0 1 12 12v40a14 14 0 0 1-14 14H32a14 14 0 0 1-14-14z" stroke-width="3"/><rect class="f-art-cream" x="30" y="44" width="36" height="8" rx="4"/><rect class="f-art-cream" x="30" y="60" width="24" height="8" rx="4"/>';
+const SPARKS = '<path class="dlg-pop f-butter s-art-ink" d="M10 18l2.5 5.5L18 26l-5.5 2.5L10 34l-2.5-5.5L2 26l5.5-2.5z" stroke-width="2" stroke-linejoin="round"/><path class="dlg-pop f-mint s-art-ink" d="M86 6l1.8 4.2L92 12l-4.2 1.8L86 18l-1.8-4.2L80 12l4.2-1.8z" stroke-width="2" stroke-linejoin="round"/>';
+const badge = (fill, inner) => `<g class="dlg-pop"><circle class="f-${fill} s-art-ink" cx="78" cy="76" r="16" stroke-width="3"/>${inner}</g>`;
+const B_CHECK = '<path class="s-art-ink" d="m71 76 5 5 9-10" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
+const B_UP = '<path class="s-art-ink" d="M78 85V68m0 0-6 6m6-6 6 6" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
+const B_DOWN = '<path class="s-art-ink" d="M78 67v17m0 0-6-6m6 6 6-6" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
+const B_BANG = '<path class="s-art-ink" d="M78 67v10" stroke-width="3.6" stroke-linecap="round"/><circle class="f-art-ink" cx="78" cy="84" r="2.3"/>';
+const B_INFO = '<path class="s-art-ink" d="M78 74v10" stroke-width="3.6" stroke-linecap="round"/><circle class="f-art-ink" cx="78" cy="68" r="2.3"/>';
 const DLG_ART = {
   about: SPARKS,
-  update: SPARKS + badge('#FDD6C4', B_UP),
-  downloading: badge('#D3E3F9', B_DOWN),
-  ready: badge('#CDEBD9', B_CHECK),
-  updated: SPARKS + badge('#CDEBD9', B_CHECK),
-  ok: badge('#CDEBD9', B_CHECK),
-  warn: badge('#FBE7A6', B_BANG),
-  info: badge('#D3E3F9', B_INFO),
-  checking: '<circle class="dlg-spin" cx="48" cy="52" r="44" fill="none" stroke="#F2683C" stroke-width="4" stroke-linecap="round" stroke-dasharray="40 236"/>',
+  update: SPARKS + badge('peach', B_UP),
+  downloading: badge('sky', B_DOWN),
+  ready: badge('mint', B_CHECK),
+  updated: SPARKS + badge('mint', B_CHECK),
+  ok: badge('mint', B_CHECK),
+  warn: badge('butter', B_BANG),
+  info: badge('sky', B_INFO),
+  checking: '<circle class="dlg-spin s-orange" cx="48" cy="52" r="44" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="40 236"/>',
 };
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
@@ -421,7 +421,7 @@ function whatsNewBox(spec) {
 function renderDlg(spec) {
   const kind = String(spec.kind || 'info');
   $('#dlgOverlay .modal').className = 'modal narrow dlg dlg-k-' + kind;
-  $('#dlgArt').innerHTML = `<svg viewBox="0 0 96 96">${kind === 'checking' ? '<circle cx="48" cy="52" r="44" fill="none" stroke="#F6D9C8" stroke-width="4"/>' : ''}${JAR_ART}${DLG_ART[kind] || ''}</svg>`; /* fixed drawings, no outside text */
+  $('#dlgArt').innerHTML = `<svg viewBox="0 0 96 96">${kind === 'checking' ? '<circle class="s-spin-track" cx="48" cy="52" r="44" fill="none" stroke-width="4"/>' : ''}${JAR_ART}${DLG_ART[kind] || ''}</svg>`; /* fixed drawings, no outside text */
   $('#dlgEyebrow').textContent = spec.eyebrow || '';
   $('#dlgTitle').textContent = spec.title || 'PromptJar';
   $('#dlgDetail').textContent = spec.detail || '';
