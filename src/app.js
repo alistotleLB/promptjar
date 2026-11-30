@@ -1138,6 +1138,26 @@ document.addEventListener('keydown', e => {
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   }
 });
+/* ---------- theme button (sidebar footer): Match Windows -> Light -> Dark; same choice as View > Theme ---------- */
+const THEME_ORDER = ['system', 'light', 'dark'];
+const THEME_NAMES = { system: 'Match Windows', light: 'Light', dark: 'Dark' };
+const THEME_ICONS = {
+  system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  dark: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+};
+let theme = 'system';
+function paintTheme(t) {
+  theme = THEME_ORDER.includes(t) ? t : 'system';
+  const b = $('#themeBtn'), label = 'Theme: ' + THEME_NAMES[theme];
+  b.title = label; b.setAttribute('aria-label', label);
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + THEME_ICONS[theme] + '</svg>';
+}
+paintTheme('system');
+$('#themeBtn').addEventListener('click', async () => paintTheme(await api.setTheme(THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % 3])));
+api.onThemeChanged(paintTheme);
+api.getTheme().then(paintTheme, () => {});
+
 api.onMenu(cmd => {
   const open = document.querySelector('.overlay.open');
   /* never throw away a half-typed prompt or jar, or interrupt a question */

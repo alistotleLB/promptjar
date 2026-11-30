@@ -862,6 +862,64 @@ t('after an update, the first start shows what is new once', async () => {
   kill(b.app);
 });
 
+/* theme: Playwright pretends the system is light unless told otherwise, so these tests switch that off */
+const bodyBg = page => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+const LIGHT_BG = 'rgb(255, 246, 238)', DARK_BG = 'rgb(26, 28, 38)';
+const themeChecked = a => a.app.evaluate(({ Menu }) => ['system', 'light', 'dark'].find(t => Menu.getApplicationMenu().getMenuItemById('theme-' + t).checked));
+const waitBg = async (page, want) => { for (let i = 0; i < 40 && (await bodyBg(page)) !== want; i++) await sleep(50); assert.equal(await bodyBg(page), want); };
+
+t('theme button cycles Match Windows, Light, Dark and is remembered', async () => {
+  const profile = path.join(tmp, 'theme-profile'), data = path.join(tmp, 'theme-data');
+  let a = await launch(data, null, profile);
+  await a.page.emulateMedia({ colorScheme: null });
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Match Windows');
+  await a.page.click('#themeBtn');
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Light');
+  await waitBg(a.page, LIGHT_BG);
+  await a.page.click('#themeBtn');
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Dark');
+  await waitBg(a.page, DARK_BG);
+  assert.equal(await themeChecked(a), 'dark');
+  await closeNormally(a.app);
+  a = await launch(data, null, profile);
+  await a.page.emulateMedia({ colorScheme: null });
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Dark');
+  await waitBg(a.page, DARK_BG);
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor()), '#1A1C26');
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('theme menu click changes the page live, and Match Windows follows the system', async () => {
+  const a = await launch();
+  await a.page.emulateMedia({ colorScheme: null });
+  const osDark = await a.app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
+  await waitBg(a.page, osDark ? DARK_BG : LIGHT_BG);
+  await menuClick(a, 'theme-dark');
+  await waitBg(a.page, DARK_BG);
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Dark');
+  await menuClick(a, 'theme-light');
+  await waitBg(a.page, LIGHT_BG);
+  await menuClick(a, 'theme-system');
+  /* the system going dark or light (stands in for Windows' own switch) */
+  await a.page.emulateMedia({ colorScheme: 'dark' });
+  await waitBg(a.page, DARK_BG);
+  await a.page.emulateMedia({ colorScheme: 'light' });
+  await waitBg(a.page, LIGHT_BG);
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Match Windows');
+  kill(a.app);
+});
+
+t('a junk theme in the settings file opens as Match Windows', async () => {
+  const profile = path.join(tmp, 'theme-junk');
+  fs.mkdirSync(profile, { recursive: true });
+  fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify({ theme: 'blue' }));
+  const a = await launch(null, null, profile);
+  assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Match Windows');
+  assert.equal(await themeChecked(a), 'system');
+  kill(a.app);
+});
+
 t('a message never covers a half-typed form: it waits until the form closes', async () => {
   const a = await launch();
   await pick(a.page, 'prompt');

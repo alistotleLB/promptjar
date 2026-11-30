@@ -7,18 +7,18 @@ Repo: https://github.com/alistotleLB/promptjar (PRIVATE)
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   PromptJar 0.3.0 + the 17 design fixes (UI-AUDIT.md) + branded About and update windows (2026-11-30).
-         About, Check for updates and every update message are now PromptJar dialogs drawn by the page (no Windows
-         message boxes). Update available shows "What's new" (from the GitHub release notes), then a download
-         progress bar, then Restart now / Later. The first start after an update shows "What's new" once.
+Works:   PromptJar 0.3.0 + 17 design fixes + branded About/update windows + DARK MODE (2026-11-30).
+         Dark mode: View > Theme (Match Windows / Light / Dark) and a sun/moon button in the sidebar footer
+         (cycles the three). Remembered between runs; Match Windows follows Windows live. Navy-and-ember colours
+         from the approved mockups. Light mode is pixel-identical to before (checked on 8 screens).
 Builds:  release/ still holds 0.3.0 (none of this is in an installer yet).
-Code:    branch ui-audit-fixes. bc4f4ef = the 17 design fixes (committed with Ali's yes). Dialog work committed (Ali: "Yes, save it").
-Tests:   npm test 61/61, test:desktop 40/40 (2026-11-30; 5 new dialog tests, 6 new release-notes tests).
-Broken:  nothing known. Real GitHub updates can't be tried until the repo is public and a release exists;
-         tested with a stand-in (PROMPTJAR_TEST_UPDATE, source runs only).
-Not yet tried by Ali: C5 (design fixes), C6 (new About/update windows).
-Waiting on Ali: C5 + C6 results; whether to commit the dialog work; dark mode not started.
-Next:    Ali checks C5 and C6. For real What's new text, write each GitHub release's notes as a bullet list.
+Code:    branch ui-audit-fixes. Dark mode = commits b82a417..(this one), 4 steps + notes.
+Tests:   npm test 68/68, test:desktop 43/43 (2026-11-30; new: colour/contrast test, theme unit tests, 3 theme app tests).
+         No test window came to the front during the full run (foreground polled every 200 ms).
+Broken:  nothing known. Windows' own light/dark flip while open is Electron's job; tested with a stand-in.
+Not yet tried by Ali: C5 (design fixes), C6 (About/update windows), C7 (dark mode).
+Waiting on Ali: C5, C6, C7 results.
+Next:    Ali checks C7 (and C5/C6). Then: build 0.4.0 installer?
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -33,6 +33,7 @@ Next:    Ali checks C5 and C6. For real What's new text, write each GitHub relea
 "1, 2, 3, 4, 5, 7" / "I agree with your picks." / "Build it" - Ali, 2026-11-28
 "Audit the UI design of this project and recommend changes." / "Apply all 17" - Ali, 2026-11-30
 "Please revamp the About, and check for updates windows to fit the branding for the app. The same with any of fashioned popups .. Also, when a new update is available, give the user a What's New list." - Ali, 2026-11-30
+"Let's create a dark mode for the app." / "I'd like the app to have a manual switch, as well as an option to follow windows." / "go with A" - Ali, 2026-11-30
 Claude's reading: Option A = folders (jars) in a sidebar, prompt cards on the right, in the screenshot's style.
 
 ## What matters most
@@ -68,6 +69,7 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
 - Bookmark import reads Chrome/Edge bookmark files directly (read-only), folders become jars, details fill in one site about every second; sites waiting carry needsInfo so it resumes after a restart. Bookmark names are never replaced. (Ali agreed.)
 - UI audit 2026-11-30 (UI-AUDIT.md): Ali approved all 17. Claude's calls while applying: Cancel closes without asking (only Escape, X and a click outside ask); text the app fills in by itself doesn't count as typing; on cards the clone button says "Copy command" (full "Copy download command" doesn't fit; right-click menu uses the full name); window size is never saved or restored in quiet test runs; dark mode left out (it was the optional bolder idea).
 - About and update messages are drawn by the page (pj:dialog IPC), not Windows message boxes; a plain box is used only if the window isn't ready. A message never covers a half-typed form or a question: it waits until that closes. What's new = the GitHub release notes turned into up to 12 plain lines (HTML/Markdown stripped, shown as text only). The Windows file pickers (Back up / Restore) stay native: they are the system's own (Claude's calls).
+- Dark mode (2026-11-30, spec docs/superpowers/specs/2026-11-30-dark-mode-design.md): every colour is a token in styles.css :root; a prefers-color-scheme:dark block redefines them. The choice (settings.theme: system/light/dark, junk -> system) drives nativeTheme.themeSource, so page, title bar and menus follow. Colours, soft card outlines, charcoal card buttons and the single cream focus ring were picked by Ali from mockups. Claude's calls: sidebar button cycles Match Windows > Light > Dark; red/green/orange TEXT get lighter dark versions while button fills stay; dialog shadows are soft black in dark; light keeps its one 4.47:1 orange eyebrow (pre-existing, light must not change).
 - Repo private. Why: Ali's choice. Consequence: the built-in updater can't see releases until the repo is public.
 
 ## How to build and run
@@ -84,7 +86,8 @@ Icon:    `npm run icon` -> build/icon.png
 - Rust and the MSVC C++ build tools are NOT installed on this PC (relevant only if Tauri is ever revisited).
 - Desktop tests use the real OS clipboard; the copy test restores Ali's clipboard afterwards.
 - Electron 45: `clipboard.readText()` in main returns a promise -> `await` it (found 2026-11-28, broke smart Add until fixed).
-- The page's CSP blocks inline `style=` attributes, even CSS variables -> use classes.
+- The page's CSP blocks inline `style=` attributes, even CSS variables -> use classes (SVG art colours: .f-*/.s-* classes).
+- Playwright pretends the system is LIGHT in tests -> call `page.emulateMedia({ colorScheme: null })` to see the real theme (dark-mode tests and screenshots).
 - Python `open(p,'w')` on Windows writes CRLF -> use `io.open(..., newline='')`; .gitattributes normalizes to LF anyway.
 - Long `python - <<'EOF'` heredocs with curly quotes/apostrophes fail in the Bash tool ("unexpected EOF") -> write the script to the scratchpad and run it, or use Edit.
 
@@ -112,6 +115,7 @@ Storage: build output in release/ (git-ignored).
 - C4: release/PromptJar-Setup-0.3.0.exe. Websites, Add menu, bookmark import, backup (8 steps). Result: 2026-11-28 pass, "All work, push"
 - C5: `npm start` on branch ui-audit-fixes. The 17 design fixes (10 steps). Result: waiting
 - C6: `npm.cmd start` on branch ui-audit-fixes. Help > About PromptJar and Help > Check for updates (4 steps). Result: waiting
+- C7: `npm.cmd start` on branch ui-audit-fixes. Dark mode (5 steps: View > Theme each choice; sidebar button cycles; reopen keeps it; Match Windows + flip Windows' colour mode; look over cards, Add menu, a prompt, Edit, Gits, Websites, About). Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
 | Id | Date | Ali's words | Status |
@@ -134,6 +138,7 @@ Storage: build output in release/ (git-ignored).
 | N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | built 2026-11-30, waiting on C5 |
 | N-016 | 2026-11-30 | "this doesnt seem like the new version" | the fixes had been wiped by the undo command; rebuilt from the session record, committed bc4f4ef on Ali's "Yes, save them" |
 | N-017 | 2026-11-30 | "Please revamp the About, and check for updates windows to fit the branding ... Also, when a new update is available, give the user a What's New list." | built 2026-11-30, waiting on C6 |
+| N-018 | 2026-11-30 | "Let's create a dark mode for the app." / "I'd like the app to have a manual switch, as well as an option to follow windows." / mockup feedback (softer borders, quieter copy buttons, brighter previews and jars, slimmer search, softer hover, one focus ring) / "Yes, commit and build" | built 2026-11-30, waiting on C7 |
 
 ### Approved and locked     (changing these needs Ali's yes)
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
@@ -154,10 +159,10 @@ Storage: build output in release/ (git-ignored).
 - npm start fails in Ali's PowerShell (scripts disabled). / rule: tell Ali to run npm.cmd start.
 
 ## Handoff                   (replaced each session)
-STATE     On branch ui-audit-fixes: 17 design fixes committed (bc4f4ef); branded About/update dialogs + What's new built, uncommitted.
-CHANGED   electron/updater.cjs (asks through ctx.ask, test stand-in), electron/releasenotes.cjs (new), electron/main.cjs
-          (pageDialog, About, What's new after update, menu ids), electron/preload.cjs (onDialog/answerDialog),
-          src/index.html (#dlgOverlay), src/app.js (renderDlg/showDlg), src/styles.css (dialog styles), tests.
-HOW       Opus built it; ChatGPT Sol reviewed the diff. Screenshots: quiet Playwright run (scratchpad dlgshots/).
-UNDO      git checkout -- electron src test PROJECT.md drops the dialog work (asks Ali first); git checkout main = old version.
-OPEN      Real GitHub update untested (private repo). Dark mode not started. Cancel doesn't ask (by design).
+STATE     On branch ui-audit-fixes: dark mode built and committed in 4 steps (b82a417, e0cc97b, 55d2d90, + step 4).
+CHANGED   src/styles.css (all colours as tokens + dark block), src/app.js + index.html (SVG art classes, #themeBtn),
+          electron/theme.cjs (new), electron/main.cjs (settings.theme, nativeTheme, View > Theme, pj:get/set-theme),
+          electron/preload.cjs, tests (theme-css, theme, 3 desktop). Plan/spec in docs/superpowers.
+HOW       Opus, inline (no helpers). Screenshots: scratchpad shots.cjs (quiet, emulateMedia null).
+UNDO      git revert the 4 dark-mode commits; nothing else depends on them.
+OPEN      Windows' own flip only checked via a stand-in (Ali's C7 step 4).

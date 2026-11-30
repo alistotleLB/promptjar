@@ -110,6 +110,7 @@ body.loading .app{visibility:hidden}
 .small-btn{flex:1;border:2px solid var(--line);background:var(--surface);border-radius:var(--r-pill);padding:7px 10px;font-weight:600;font-size:14px;display:flex;gap:6px;align-items:center;justify-content:center}
 .small-btn:hover{background:var(--bg)}
 .small-btn svg{width:16px;height:16px}
+.small-btn.icon-only{flex:0 0 40px;padding:7px 0}
 .saved{font-size:13px;color:var(--muted);padding:0 8px;display:flex;align-items:center;gap:6px}
 .saved.error{color:var(--danger);font-weight:600}
 .saved svg{width:15px;height:15px}
