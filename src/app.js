@@ -154,7 +154,7 @@ function promptCard(p) {
         <button class="star" data-star="${esc(p.id)}" aria-pressed="${p.fav}" aria-label="Favorite: ${esc(p.title)}" title="${p.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', p.fav)}</button></div>
       <h3><button class="card-open" data-open="${esc(p.id)}">${esc(p.title)}</button></h3>
       <p class="preview">${withBlanks(p.text)}</p>
-      ${hasBlanks ? `<button class="btn btn-fill" data-fill="${esc(p.id)}">Fill in and copy</button>` : `<button class="btn btn-ink" data-copy="${esc(p.id)}">Copy prompt</button>`}
+      ${hasBlanks ? `<button class="btn btn-fill" data-fill="${esc(p.id)}">${svg('edit')}Fill in and copy</button>` : `<button class="btn btn-ink" data-copy="${esc(p.id)}">Copy prompt</button>`}
     </article>`;
 }
 
@@ -194,7 +194,7 @@ function repoCard(r) {
       <button class="btn btn-ink" data-rgo="${esc(r.id)}">${svg('out')}Open on GitHub</button>
       <div class="card-row">
         <button class="btn btn-ghost" data-rlink="${esc(r.id)}">${svg('link')}Copy link</button>
-        <button class="btn btn-ghost" data-rclone="${esc(r.id)}" title="Copies a git clone command for downloading the code">${svg('code')}Copy clone</button>
+        <button class="btn btn-ghost" data-rclone="${esc(r.id)}" title="Copy the command you run in a terminal to download the code">${svg('code')}Copy command</button>
       </div>
     </article>`;
 }
@@ -202,7 +202,7 @@ function repoCard(r) {
 /* a website's picture panel: its preview picture, else the jar color with its icon or first letter */
 function sitePic(s, jj) {
   const fallback = `<span class="site-fallback">${s.icon ? `<img class="site-img" src="${imgUrl(s.icon)}" alt="">` : esc((s.title || siteDomain(s.url) || '?').trim().charAt(0).toUpperCase())}</span>`;
-  return `<div class="site-pic c-${jj.color}">${s.image ? `<img class="site-img" src="${imgUrl(s.image)}" alt="">` : fallback}</div>`;
+  return `<div class="site-pic c-${jj.color}${s.image ? '' : ' no-pic'}">${s.image ? `<img class="site-img" src="${imgUrl(s.image)}" alt="">` : fallback}</div>`;
 }
 const siteIcon = s => s.icon ? `<img class="site-icon site-img" src="${imgUrl(s.icon)}" alt="">` : `<span class="site-icon none">${svg('globe')}</span>`;
 function siteCard(s) {
@@ -230,18 +230,20 @@ document.addEventListener('error', e => {
   img.remove();
 }, true);
 
+/* inside each group, items whose title matches come first (sort is stable, so the usual order stays within each part) */
+const titleFirst = (list, lq) => [...list].sort((a, b) => (b.title || '').toLowerCase().includes(lq) - (a.title || '').toLowerCase().includes(lq));
 function renderSearch(q) {
   const lq = q.toLowerCase();
   const found = {
-    prompts: ['Prompts', sorted(lib.prompts.filter(p => promptHit(p, lq))), promptCard],
-    gits: ['Gits', sorted(lib.repos.filter(r => repoHit(r, lq))), repoCard],
-    sites: ['Websites', sorted(lib.sites.filter(s => siteHit(s, lq))), siteCard],
+    prompts: ['Prompts', titleFirst(sorted(lib.prompts.filter(p => promptHit(p, lq))), lq), promptCard],
+    gits: ['Gits', titleFirst(sorted(lib.repos.filter(r => repoHit(r, lq))), lq), repoCard],
+    sites: ['Websites', titleFirst(sorted(lib.sites.filter(s => siteHit(s, lq))), lq), siteCard],
   };
   const total = Object.values(found).reduce((n, g) => n + g[1].length, 0);
   $('#title').textContent = 'Search';
-  $('#sub').textContent = `${total} match${total === 1 ? '' : 'es'} for “${q}” in everything you saved`;
+  $('#sub').innerHTML = `${total} match${total === 1 ? '' : 'es'} for “${esc(q)}” in everything you saved${total ? '<span class="sub-hint">Press Enter to pick the first result</span>' : ''}`;
   if (!total) {
-    $('#grid').innerHTML = `<div class="empty"><h3>Nothing matches “${esc(q)}”</h3><p>Try a shorter word.</p><button class="btn btn-ghost" id="clearQ">Clear search</button></div>`;
+    $('#grid').innerHTML = `<div class="empty"><h3>Nothing matches “${esc(q)}”</h3><p>Try a title, a jar name, or any word from the prompt.</p><button class="btn btn-ghost" id="clearQ">Clear search</button></div>`;
     return;
   }
   /* the section on screen first, then the others in their usual order */
@@ -256,7 +258,7 @@ function renderMain() {
   const j = view.type === 'jar' ? jarList().find(x => x.id === view.id) || jarList()[0] : null;
   $('#title').textContent = j ? j.name : titles[view.type];
   const list = visible();
-  $('#sub').textContent = isGits() ? `${plural(list.length, 'git')}. Your library of GitHub repos.` : isSites() ? `${plural(list.length, 'website')}. Your library of links.` : `${plural(list.length, 'prompt')}. Pick one, fill the blanks, copy.`;
+  $('#sub').textContent = isGits() ? `${plural(list.length, 'git')}. Your library of GitHub repos.` : isSites() ? `${plural(list.length, 'website')}. Your library of links.` : plural(list.length, 'prompt');
   if (!list.length) {
     let html;
     if (isSites()) {
@@ -319,8 +321,39 @@ function openOverlay(id, focusSel) {
   $(id).classList.add('open');
   const target = focusSel ? $(id).querySelector(focusSel) : $(id).querySelector('input:not([type=radio]),textarea,button:not([data-close])');
   if (target) target.focus();
+  formSnap = EDIT_FORMS.includes(id) ? snapForm($(id)) : null;
+  const dz = $(id).querySelector('.discard-zone'); if (dz) dz.hidden = true;
+}
+/* ---------- never throw away what was typed (Escape, a click outside, or the X ask first) ---------- */
+const EDIT_FORMS = ['#editOverlay', '#jarOverlay', '#gitEditOverlay', '#siteEditOverlay'];
+let formSnap = null, discardBack = null;
+const snapForm = o => JSON.stringify([...o.querySelectorAll('input,textarea,select')].filter(x => !x.closest('.confirm-zone')).map(x => x.type === 'radio' ? x.checked : x.value));
+EDIT_FORMS.forEach(id => {
+  const z = document.createElement('div');
+  z.className = 'confirm-zone discard-zone'; z.hidden = true; z.setAttribute('role', 'alert');
+  z.innerHTML = '<p>Discard what you typed?</p><div class="modal-actions"><button type="button" class="btn btn-ghost" data-keep>Keep editing</button><button type="button" class="btn btn-danger" data-discard>Discard</button></div>';
+  const acts = $(id).querySelector('.modal').lastElementChild; /* in the bottom button row, so it is always in view */
+  acts.insertBefore(z, acts.firstChild);
+});
+/* close the open dialog, but ask first if an edit form holds unsaved typing */
+function tryClose() {
+  const open = document.querySelector('.overlay.open');
+  if (!open || !formSnap || !EDIT_FORMS.includes('#' + open.id) || snapForm(open) === formSnap) { closeOverlays(); return; }
+  const z = open.querySelector('.discard-zone');
+  if (!z.hidden) return;
+  const f = document.activeElement;
+  discardBack = f && open.contains(f) && f.matches('input,textarea,select') ? f : preDownFocus;
+  z.hidden = false;
+  z.querySelector('[data-keep]').focus();
+}
+function keepEditing() {
+  const open = document.querySelector('.overlay.open'); if (!open) return;
+  open.querySelector('.discard-zone').hidden = true;
+  if (discardBack && discardBack.isConnected && open.contains(discardBack)) discardBack.focus();
+  discardBack = null;
 }
 function closeOverlays() {
+  formSnap = null; discardBack = null;
   $$('.overlay.open').forEach(o => o.classList.remove('open'));
   $('.app').inert = false;
   if (askResolve) { const r = askResolve; askResolve = null; r(false); }
@@ -364,7 +397,7 @@ function openView(p) {
   $('#vDelZone').hidden = true;
   $('#vText').innerHTML = withBlanks(p.text);
   const b = blanksOf(p.text);
-  $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks</h3>' + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep {${esc(x)}}"></div>`).join('') : '';
+  $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks <span class="optional">(optional)</span></h3>' + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep it as {${esc(x)}}"></div>`).join('') : '';
   $('#vFills').hidden = !b.length;
   openOverlay('#viewOverlay', b.length ? '#b0' : '#vCopy');
 }
@@ -494,7 +527,7 @@ let gToken = 0, gTimer = null, gPending = Promise.resolve();
 function useRepo(r) { r.lastUsed = Date.now(); persist(); }
 function goRepo(r) { api.openRepo(r.owner, r.repo); useRepo(r); toast('Opening ' + r.owner + '/' + r.repo + ' in your browser'); }
 function copyRepoLink(r, btn) { return copyText(repoUrl(r.owner, r.repo), 'Link copied', btn).then(ok => { if (ok) { useRepo(r); renderSide(); } }); }
-function copyRepoClone(r, btn) { return copyText(cloneCommand(r.owner, r.repo), 'Clone command copied', btn).then(ok => { if (ok) { useRepo(r); renderSide(); } }); }
+function copyRepoClone(r, btn) { return copyText(cloneCommand(r.owner, r.repo), 'Download command copied', btn).then(ok => { if (ok) { useRepo(r); renderSide(); } }); }
 
 function openGitView(r) {
   currentRepo = r;
@@ -512,10 +545,16 @@ function openGitView(r) {
 
 function setLookup(msg, kind) { const el = $('#gLookup'); el.textContent = msg || ''; el.className = 'hint lookup' + (kind ? ' ' + kind : ''); }
 function renderGMeta() { const m = gFound ? repoMeta(gFound) : ''; $('#gMeta').innerHTML = m; $('#gMeta').hidden = !m; }
+/* text the app fills in by itself doesn't count as typing: an untouched form stays untouched */
+function autoFill(set) {
+  const o = document.querySelector('.overlay.open'), clean = o && formSnap && snapForm(o) === formSnap;
+  set();
+  if (clean) formSnap = snapForm(o);
+}
 function fillAuto(sel, key, val) {
   const el = $(sel);
   if (el.value.trim() && el.value !== gAuto[key]) return; /* the user typed here: leave it */
-  el.value = val; gAuto[key] = val;
+  autoFill(() => { el.value = val; gAuto[key] = val; });
   if (sel === '#gTitle' && val) { $('#fgTitle').classList.remove('invalid'); el.removeAttribute('aria-invalid'); }
 }
 function showDup(text) {
@@ -634,7 +673,7 @@ function renderSPics() {
 function sFillAuto(sel, key, val) {
   const el = $(sel);
   if (el.value.trim() && el.value !== sAuto[key]) return; /* the user typed here: leave it */
-  el.value = val; sAuto[key] = val;
+  autoFill(() => { el.value = val; sAuto[key] = val; });
   if (sel === '#sTitle' && val) { $('#fsTitle').classList.remove('invalid'); el.removeAttribute('aria-invalid'); }
 }
 function showSiteDup(text) {
@@ -946,7 +985,10 @@ document.addEventListener('click', e => {
   const s = t.closest('[data-star]'); if (s) { const p = promptById(s.dataset.star); if (p) { p.fav = !p.fav; persist(); render(); toast(p.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
   const c = t.closest('[data-copy]'); if (c) { const p = promptById(c.dataset.copy); if (p) copyText(p.text, null, c).then(ok => { if (ok) { markUsed(p); renderSide(); } }); return; }
   const o = t.closest('[data-open],[data-fill]'); if (o) { const p = promptById(o.dataset.open || o.dataset.fill); if (p) openView(p); return; }
-  if (t.closest('[data-close]') || (t.classList.contains('overlay') && downOn === t)) { closeOverlays(); return; }
+  if (t.closest('[data-keep]')) { keepEditing(); return; }
+  if (t.closest('[data-discard]')) { closeOverlays(); return; }
+  if (t.closest('.x[data-close]') || (t.classList.contains('overlay') && downOn === t)) { tryClose(); return; }
+  if (t.closest('[data-close]')) { closeOverlays(); return; }
   if (t.closest('#emptyAdd')) { addHere(); return; }
   if (t.closest('#importBtn') || t.closest('#emptyImport')) { openImport(); return; }
   if (t.closest('#clearQ')) { $('#q').value = ''; renderMain(); $('#q').focus(); return; }
@@ -954,7 +996,7 @@ document.addEventListener('click', e => {
   if (t.closest('#vCopy')) {
     const missing = blanksOf(current.text).filter(k => !blankValues()[k]).length;
     const p = current;
-    copyText(fillBlanks(p.text, blankValues()), missing ? `Copied. ${missing} blank${missing > 1 ? 's' : ''} still empty` : null).then(ok => { if (ok) { markUsed(p); render(); } });
+    copyText(fillBlanks(p.text, blankValues()), missing ? `Copied with ${missing} blank${missing > 1 ? 's' : ''} unchanged` : null).then(ok => { if (ok) { markUsed(p); render(); } });
     return;
   }
   if (t.closest('#vEdit')) { const p = current; closeOverlays(); openEdit(p); return; }
@@ -963,7 +1005,8 @@ document.addEventListener('click', e => {
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
 });
 let downOn = null;
-document.addEventListener('mousedown', e => { downOn = e.target; });
+let preDownFocus = null;
+document.addEventListener('mousedown', e => { downOn = e.target; preDownFocus = document.activeElement; }, true);
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'q') renderMain();
@@ -980,7 +1023,17 @@ document.addEventListener('keydown', e => {
   const open = document.querySelector('.overlay.open');
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !open) { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !open) { e.preventDefault(); openAddMenu(); }
-  if (e.key === 'Escape' && open) { e.preventDefault(); closeOverlays(); }
+  if (e.key === 'Escape' && open) {
+    e.preventDefault();
+    const zone = [...open.querySelectorAll('.confirm-zone')].find(z => !z.hidden);
+    if (zone && zone.classList.contains('discard-zone')) keepEditing();
+    else if (zone) { const no = zone.querySelector('.btn-ghost'); if (no) no.click(); else zone.hidden = true; }
+    else tryClose();
+  }
+  /* 3: Enter or Down in the search box goes to the first result's main button */
+  if ((e.key === 'Enter' || e.key === 'ArrowDown') && !open && e.target.id === 'q' && e.target.value.trim()) {
+    const b = $('#grid .card .btn'); if (b) { e.preventDefault(); b.focus(); }
+  }
   if (e.key === 'Enter' && open && open.id === 'viewOverlay' && e.target.dataset && e.target.dataset.blank !== undefined) { e.preventDefault(); $('#vCopy').click(); }
   if (e.key === 'Tab' && open) {
     const f = [...open.querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled && x.offsetParent !== null && !(x.type === 'radio' && !x.checked));
@@ -998,6 +1051,67 @@ api.onMenu(cmd => {
   else if (cmd === 'import-bookmarks') { setSection('sites'); openImport(); }
   else if (cmd === 'backup') backup();
   else if (cmd === 'restore') restore();
+});
+
+/* ---------- right-click menus on cards and jars ---------- */
+function moveTo(item, jars, word) {
+  return { label: 'Move to jar', submenu: jars.map(j => ({ id: 'move:' + j.id, label: j.name, enabled: j.id !== item.jarId })) };
+}
+document.addEventListener('contextmenu', async e => {
+  if (document.querySelector('.overlay.open') || !api.itemMenu) return;
+  const t = e.target;
+  if (t.closest('input,textarea,select') || (String(window.getSelection()).trim() && !t.closest('.card,.jar-row'))) return;
+  const card = t.closest('.card'), jr = t.closest('.jar-row');
+  let items, act;
+  if (card) {
+    const ps = card.querySelector('[data-star]'), rs = card.querySelector('[data-rstar]'), ss = card.querySelector('[data-sstar]');
+    const fav = x => ({ id: 'fav', label: x.fav ? 'Remove from favorites' : 'Add to favorites' });
+    if (ps) {
+      const p = promptById(ps.dataset.star); if (!p) return;
+      const blanks = blanksOf(p.text).length > 0;
+      items = [{ id: 'copy', label: blanks ? 'Fill in and copy…' : 'Copy prompt' }, { id: 'open', label: 'Open' }, { id: 'edit', label: 'Edit…' }, moveTo(p, lib.jars), fav(p), { type: 'separator' }, { id: 'del', label: 'Delete…' }];
+      act = c => {
+        if (c === 'copy') $(`[data-copy="${CSS.escape(p.id)}"],[data-fill="${CSS.escape(p.id)}"]`).click();
+        else if (c === 'open') openView(p);
+        else if (c === 'edit') openEdit(p);
+        else if (c === 'fav') $(`[data-star="${CSS.escape(p.id)}"]`).click();
+        else if (c === 'del') { openView(p); $('#vDelete').click(); }
+        else if (c.startsWith('move:')) { p.jarId = c.slice(5); persist(); render(); toast('Moved to ' + jar(p.jarId).name); }
+      };
+    } else if (rs) {
+      const r = repoById(rs.dataset.rstar); if (!r) return;
+      items = [{ id: 'go', label: 'Open on GitHub' }, { id: 'link', label: 'Copy link' }, { id: 'clone', label: 'Copy download command' }, { type: 'separator' }, { id: 'open', label: 'Details' }, { id: 'edit', label: 'Edit…' }, moveTo(r, lib.repoJars), fav(r), { type: 'separator' }, { id: 'del', label: 'Delete…' }];
+      act = c => {
+        if (c === 'go') $(`[data-rgo="${CSS.escape(r.id)}"]`).click();
+        else if (c === 'link') $(`[data-rlink="${CSS.escape(r.id)}"]`).click();
+        else if (c === 'clone') $(`[data-rclone="${CSS.escape(r.id)}"]`).click();
+        else if (c === 'open') openGitView(r);
+        else if (c === 'edit') openGitEdit(r);
+        else if (c === 'fav') $(`[data-rstar="${CSS.escape(r.id)}"]`).click();
+        else if (c === 'del') { openGitView(r); $('#gvDelete').click(); }
+        else if (c.startsWith('move:')) { r.jarId = c.slice(5); persist(); render(); toast('Moved to ' + rjar(r.jarId).name); }
+      };
+    } else if (ss) {
+      const s = siteById(ss.dataset.sstar); if (!s) return;
+      items = [{ id: 'go', label: 'Open' }, { id: 'link', label: 'Copy link' }, { type: 'separator' }, { id: 'open', label: 'Details' }, { id: 'edit', label: 'Edit…' }, moveTo(s, lib.siteJars), fav(s), { type: 'separator' }, { id: 'del', label: 'Delete…' }];
+      act = c => {
+        if (c === 'go') $(`[data-sgo="${CSS.escape(s.id)}"]`).click();
+        else if (c === 'link') $(`[data-slink="${CSS.escape(s.id)}"]`).click();
+        else if (c === 'open') openSiteView(s);
+        else if (c === 'edit') openSiteEdit(s);
+        else if (c === 'fav') $(`[data-sstar="${CSS.escape(s.id)}"]`).click();
+        else if (c === 'del') { openSiteView(s); $('#svDelete').click(); }
+        else if (c.startsWith('move:')) { s.jarId = c.slice(5); persist(); render(); toast('Moved to ' + sjar(s.jarId).name); }
+      };
+    } else return;
+  } else if (jr) {
+    const j = jarList().find(x => x.id === jr.querySelector('[data-jar]').dataset.jar); if (!j) return;
+    items = [{ id: 'edit', label: 'Edit jar…' }, { id: 'del', label: 'Delete jar…', enabled: jarList().length > 1 }];
+    act = c => { openJar(j); if (c === 'del') $('#jDelete').click(); };
+  } else return;
+  e.preventDefault();
+  const choice = await api.itemMenu(items);
+  if (choice) act(choice);
 });
 
 /* ---------- start ---------- */

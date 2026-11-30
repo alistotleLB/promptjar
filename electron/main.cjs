@@ -1,6 +1,6 @@
 /* PromptJar desktop shell. The page (src/index.html) is sandboxed with no network; it reaches the disk only through
  * preload.cjs, and every request is checked here. Shell pattern taken from ShotRef. */
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard, screen } = require('electron');
 const quiet = require('./quiet.cjs'); /* test runs only: windows never come in front or take focus (see quiet.cjs) */
 const fs = require('fs');
 const path = require('path');
@@ -29,7 +29,7 @@ let closeTimer = null;
 /* ---------- small settings file (update preference) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
 let settings = { autoUpdate: true };
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); } catch (e) { /* first run */ } }
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); if (s && s.bounds) settings.bounds = s.bounds; } catch (e) { /* first run */ } }
 function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch (e) { console.error('PromptJar: settings', e); } }
 
 function plainError(e) {
@@ -163,6 +163,22 @@ ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = nul
 /* the page heard the close request and is saving: don't force-close while it works */
 ipcMain.on('pj:flush-ack', () => { clearTimeout(closeTimer); closeTimer = null; });
 ipcMain.on('pj:version-sync', e => { e.returnValue = app.getVersion(); });
+/* right-click menu for a card or jar: the page sends plain labels and ids, main shows a native menu and answers with the id picked */
+function menuItems(list, depth) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 300).map(i => {
+    if (!i || typeof i !== 'object') return null;
+    if (i.type === 'separator') return { type: 'separator' };
+    const label = String(i.label || '').slice(0, 100);
+    if (Array.isArray(i.submenu) && depth < 1) return { label, submenu: menuItems(i.submenu, depth + 1) };
+    return { label, id: String(i.id || '').slice(0, 100), enabled: i.enabled !== false };
+  }).filter(Boolean);
+}
+ipcMain.handle('pj:item-menu', (e, items) => new Promise(res => {
+  const wrap = l => l.map(i => i.type === 'separator' ? i : i.submenu ? { label: i.label, submenu: wrap(i.submenu) } : { label: i.label, enabled: i.enabled, click: () => res(i.id) });
+  const m = Menu.buildFromTemplate(wrap(menuItems(items, 0)));
+  m.popup({ window: BrowserWindow.fromWebContents(e.sender) || undefined, callback: () => setTimeout(() => res(null), 0) });
+}));
 
 /* ---------- menu ---------- */
 function buildMenu() {
@@ -205,13 +221,28 @@ function hardenSession(ses) {
   ses.setPermissionCheckHandler((wc, perm) => perm === 'clipboard-sanitized-write');
 }
 
+/* the window opens where and how big it was last time, if that spot is still on a screen */
+function savedBounds() {
+  const b = settings.bounds;
+  if (quiet.on || !b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return { width: 1280, height: 820 };
+  /* use the screen the window was on (or the main one), keep the size within it, and put the window fully on it */
+  const a = screen.getDisplayMatching({ x: b.x, y: b.y, width: Math.max(1, b.width), height: Math.max(1, b.height) }).workArea;
+  const width = Math.min(Math.max(900, b.width), a.width), height = Math.min(Math.max(600, b.height), a.height);
+  const x = Math.min(Math.max(b.x, a.x), a.x + a.width - width), y = Math.min(Math.max(b.y, a.y), a.y + a.height - height);
+  return { x, y, width, height };
+}
+function rememberBounds() {
+  if (quiet.on || !win || win.isDestroyed() || win.isMinimized()) return;
+  settings.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+  saveSettings();
+}
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 900, minHeight: 600, backgroundColor: '#FFF6EE', icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
+    ...savedBounds(), minWidth: 900, minHeight: 600, backgroundColor: '#FFF6EE', icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   const wc = win.webContents;
-  win.once('ready-to-show', () => quiet.show(win));
+  win.once('ready-to-show', () => { if (!quiet.on && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
   wc.on('will-navigate', e => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('context-menu', (e, p) => {
@@ -226,6 +257,7 @@ function createWindow() {
   /* let the page finish its last save before closing. If the page doesn't answer within 2 s it is stuck:
      close anyway rather than trap the window (main still waits for any save already running, see window-all-closed). */
   win.on('close', e => {
+    rememberBounds();
     if (closeAllowed || wc.isCrashed() || wc.isLoading()) return;
     e.preventDefault();
     if (closeTimer) return; /* already asked */

@@ -116,7 +116,7 @@ async function fillAndCopy(a) {
   const clip = await a.app.evaluate(({ clipboard }) => clipboard.readText());
   assert.match(clip, /YouTube video about home coffee\./);
   assert.match(clip, /\{action\}/);
-  assert.match(await a.page.textContent('#toastText'), /1 blank still empty/);
+  assert.match(await a.page.textContent('#toastText'), /Copied with 1 blank unchanged/);
   await waitSaved(a.file, l => l.prompts.find(p => p.id === 'starter-1').lastUsed > 0);
   await a.page.keyboard.press('Escape');
   await a.page.click('[data-view="recent"]');
@@ -366,7 +366,7 @@ t('gits: open, copy link and copy clone work and count as recently used', async 
     await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
     assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'https://github.com/openai/whisper');
     await a.page.click('[data-rclone]');
-    await a.page.waitForFunction(() => /Clone command/.test(document.querySelector('#toastText').textContent));
+    await a.page.waitForFunction(() => /Download command/.test(document.querySelector('#toastText').textContent));
     assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'git clone https://github.com/openai/whisper.git');
   } finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
   await a.page.click('[data-rgo]');
@@ -716,6 +716,65 @@ t('an older library file (0.2.0, no websites) opens with the starter website jar
   assert.equal(await b.page.locator('.card').count(), 11);
   assert.deepEqual(b.errors, []);
   kill(b.app);
+});
+
+t('typed text is never thrown away without asking: Escape, the X and a click outside ask first', async () => {
+  const a = await launch();
+  await a.page.keyboard.press('Control+N'); await a.page.keyboard.press('1');
+  await a.page.waitForSelector('#editOverlay.open');
+  await a.page.keyboard.press('Escape'); /* nothing typed: closes straight away */
+  await a.page.waitForSelector('#editOverlay.open', { state: 'hidden' });
+  await a.page.keyboard.press('Control+N'); await a.page.keyboard.press('1');
+  await a.page.fill('#eName', 'Half written');
+  await a.page.keyboard.press('Escape');
+  await a.page.waitForSelector('#editOverlay .discard-zone:not([hidden])');
+  assert.equal(await a.page.evaluate(() => document.activeElement.hasAttribute('data-keep')), true, '"Keep editing" is the default');
+  await a.page.keyboard.press('Escape'); /* a second Escape means keep editing */
+  await a.page.waitForSelector('#editOverlay .discard-zone', { state: 'hidden' });
+  assert.equal(await a.page.inputValue('#eName'), 'Half written');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'eName', 'the cursor goes back where it was');
+  await a.page.click('#editOverlay .x');
+  await a.page.waitForSelector('#editOverlay .discard-zone:not([hidden])');
+  await a.page.click('#editOverlay [data-keep]');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'eName', 'after the X too');
+  await a.page.mouse.click(5, 5); /* the dimmed area outside the dialog */
+  await a.page.waitForSelector('#editOverlay .discard-zone:not([hidden])');
+  await a.page.click('#editOverlay [data-discard]');
+  await a.page.waitForSelector('#editOverlay.open', { state: 'hidden' });
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.some(p => p.title === 'Half written')), false);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('search: title matches come first; Enter goes to the first result main button', async () => {
+  const a = await launch();
+  const word = await a.page.evaluate(() => window.__pj.lib.prompts[window.__pj.lib.prompts.length - 1].title.split(' ')[0]);
+  await a.page.keyboard.press('Control+K');
+  await a.page.keyboard.type(word);
+  const first = await a.page.locator('#grid .card h3').first().textContent();
+  assert.ok(first.toLowerCase().includes(word.toLowerCase()), 'first result has the word in its title: ' + first);
+  assert.match(await a.page.textContent('#sub'), /Press Enter to pick the first result/);
+  await a.page.keyboard.press('Enter');
+  assert.equal(await a.page.evaluate(() => document.activeElement === document.querySelector('#grid .card .btn')), true);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('right-click on a card offers its actions; Move to jar moves it', async () => {
+  const a = await launch();
+  const target = await a.page.evaluate(() => window.__pj.lib.jars[1].id);
+  await a.app.evaluate(({ ipcMain }, id) => {
+    ipcMain.removeHandler('pj:item-menu');
+    ipcMain.handle('pj:item-menu', (e, items) => { global.__menu = items; return 'move:' + id; }); /* stands in for the native menu */
+  }, target);
+  await a.page.click('[data-view="all"]');
+  const pid = await a.page.getAttribute('#grid .card [data-star]', 'data-star');
+  await a.page.click('#grid .card h3', { button: 'right' });
+  await waitSaved(a.file, l => l.prompts.find(p => p.id === pid).jarId === target);
+  const labels = await a.app.evaluate(() => global.__menu.map(i => i.label || '-'));
+  assert.ok(labels.includes('Edit…') && labels.includes('Move to jar') && labels.includes('Delete…'), labels.join(', '));
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
 });
 
 t('test runs stay quiet: the window is shown but see-through, unfocusable and never focused', async () => {

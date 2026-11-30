@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('promptjar', {
   siteInfo: text => ipcRenderer.invoke('pj:site-info', String(text)),
   clipboardLink: () => ipcRenderer.invoke('pj:clipboard-link'),
   openSite: url => ipcRenderer.send('pj:open-site', String(url)),
+  itemMenu: items => ipcRenderer.invoke('pj:item-menu', items),
   bookmarkProfiles: () => ipcRenderer.invoke('pj:bookmark-profiles'),
   bookmarkFolders: id => ipcRenderer.invoke('pj:bookmark-folders', String(id)),
   closeOk: () => ipcRenderer.send('pj:close-ok'),

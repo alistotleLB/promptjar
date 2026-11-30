@@ -3,7 +3,7 @@
 A playful desktop library for your AI prompts, GitHub repos and websites. Keep everything in colored jars, find it with one search, and copy or open it in one click. In prompts, words in `{curly brackets}` become blanks you fill in before copying.
 
 - **Prompts**: your prompt library, with blanks, favorites and recently used.
-- **Gits**: public GitHub repos. Paste a link and the title, description, stars, language and last update fill in by themselves. Open it on GitHub, copy the link or the `git clone` command.
+- **Gits**: public GitHub repos. Paste a link and the title, description, stars, language and last update fill in by themselves. Open it on GitHub, copy the link or the download (`git clone`) command.
 - **Websites**: any web link. Paste a link and the title, description, site icon and preview picture fill in. Open it, copy the link, add your own note. **Import bookmarks** brings in folders from Chrome or Edge; details fill in quietly in the background.
 
 One **Add** button (Ctrl+N) adds any of the three. If a link is on your clipboard, it offers to save it straight away.

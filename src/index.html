@@ -49,7 +49,7 @@
       <div class="add-wrap">
         <button class="btn btn-orange" id="addBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         <div class="add-menu" id="addMenu" role="menu" aria-label="Add" hidden>
-          <button role="menuitem" class="add-copied" id="addCopied" hidden><span class="add-key" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><span><b>Save copied link</b><small id="addCopiedText"></small></span></button>
+          <button role="menuitem" class="add-copied" id="addCopied" hidden><span class="add-key" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><span><b>Use copied link</b><small id="addCopiedText"></small></span></button>
           <button role="menuitem" data-add="prompt"><span class="add-key" aria-hidden="true">1</span><span><b>Prompt</b><small>Text you copy into an AI</small></span></button>
           <button role="menuitem" data-add="git"><span class="add-key" aria-hidden="true">2</span><span><b>Git</b><small>A GitHub repo link</small></span></button>
           <button role="menuitem" data-add="site"><span class="add-key" aria-hidden="true">3</span><span><b>Website</b><small>Any web link</small></span></button>
@@ -155,7 +155,7 @@
       <button class="btn-link" id="gvDelete">Delete</button>
       <button class="btn btn-ghost" id="gvEdit">Edit</button>
       <button class="btn btn-ghost" id="gvLink">Copy link</button>
-      <button class="btn btn-ghost" id="gvClone" title="Copies a git clone command for downloading the code">Copy clone</button>
+      <button class="btn btn-ghost" id="gvClone" title="Copy the command you run in a terminal to download the code">Copy command</button>
       <button class="btn btn-ink" id="gvOpen">Open on GitHub</button>
     </div>
   </div>
@@ -170,7 +170,7 @@
     </div>
     <div class="fields">
       <div class="field" id="fgUrl"><label for="gUrl">GitHub link</label><input id="gUrl" maxlength="500" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" aria-describedby="gLookup gUrlErr"><span class="hint lookup" id="gLookup" role="status" aria-live="polite"></span><span class="err" id="gUrlErr">Paste a GitHub repo link, like https://github.com/owner/repo.</span></div>
-      <p class="dup" id="gDup" hidden><span id="gDupText"></span> <button type="button" class="inline-link" id="gDupOpen">Open it</button></p>
+      <p class="dup" id="gDup" hidden><span id="gDupText"></span> <button type="button" class="inline-link" id="gDupOpen">Show saved one</button></p>
       <p class="dup" id="gSiteOffer" hidden>This isn’t a GitHub repo link. <button type="button" class="inline-link" id="gToSite">Save it as a website instead</button></p>
       <div class="field" id="fgTitle"><label for="gTitle">Title</label><input id="gTitle" maxlength="120" placeholder="Filled in from GitHub" aria-describedby="gTitleErr"><span class="err" id="gTitleErr">Give it a title.</span></div>
       <div class="field"><label for="gDesc">Description</label><textarea id="gDesc" class="short" maxlength="300" placeholder="Filled in from GitHub"></textarea><span class="meta" id="gMeta" hidden></span></div>
@@ -216,7 +216,7 @@
     </div>
     <div class="fields">
       <div class="field" id="fsUrl"><label for="sUrl">Link</label><input id="sUrl" maxlength="2000" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="sLookup sUrlErr"><span class="hint lookup" id="sLookup" role="status" aria-live="polite"></span><span class="err" id="sUrlErr">Paste a web link, like https://example.com.</span></div>
-      <p class="dup" id="sDup" hidden><span id="sDupText"></span> <button type="button" class="inline-link" id="sDupOpen">Open it</button></p>
+      <p class="dup" id="sDup" hidden><span id="sDupText"></span> <button type="button" class="inline-link" id="sDupOpen">Show saved one</button></p>
       <p class="dup" id="sGitOffer" hidden>This is a GitHub repo. <button type="button" class="inline-link" id="sToGit">Save it as a git instead</button></p>
       <div class="site-big small" id="sPic" hidden></div>
       <div class="field" id="fsTitle"><label for="sTitle">Title</label><div class="with-icon"><span class="site-icon-slot" id="sIcon"></span><input id="sTitle" maxlength="120" placeholder="Filled in from the site" aria-describedby="sTitleErr"></div><span class="err" id="sTitleErr">Give it a title.</span></div>

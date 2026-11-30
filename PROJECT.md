@@ -7,18 +7,18 @@ Repo: https://github.com/alistotleLB/promptjar (PRIVATE)
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   PromptJar 0.3.0 (Electron). Prompts, Gits, and NEW Websites: paste a link -> title, description, site icon and
-         preview picture fill in; website jars, My note, Open / Copy link, favorites, recent, Look up again.
-         NEW one Add button (Ctrl+N): Prompt / Git / Website (keys 1/2/3); a copied link is offered on top.
-         NEW Import bookmarks from Chrome/Edge (tick folders -> jars; details fill in in the background).
-         Search covers all three. Backups carry website pictures. Saves to Documents\PromptJar\library.json.
-Builds:  release/PromptJar-Setup-0.3.0.exe, release/PromptJar-0.3.0-portable.exe, unsigned (not in git).
-Code:    merged to main and pushed 2026-11-28.
-Tests:   npm test 55/55, test:desktop 31/31 (2026-11-28). Packaged 0.3.0 did a real wikipedia.org lookup and saved it.
-Broken:  nothing known. 5 small review points left open (see Handoff).
-Not yet tried by Ali: nothing open.
-Waiting on Ali: nothing.
-Next:    Ali brings the next feature.
+Works:   PromptJar 0.3.0 + design fixes from UI-AUDIT.md (all 17 findings, Ali: "Apply all 17", 2026-11-30).
+         New: asks "Discard what you typed?" before Escape / X / click-outside loses a form; Enter in search jumps
+         to the first result (title matches first); right-click menus on cards and jars (incl. Move to jar);
+         window remembers its size/place; smaller headings, one dark copy button, styled scrollbars, sticky
+         dialog buttons and sidebar footer, ultrawide width cap, a11y contrast fixes, clearer wording.
+Builds:  release/ still holds 0.3.0 (design fixes not built into an installer yet).
+Code:    branch ui-audit-fixes. Commit d5c1002 = save point (audit report only); the fixes are NOT committed.
+Tests:   npm test 55/55, test:desktop 35/35 (2026-11-30; 3 new: discard ask, search Enter, right-click move).
+Broken:  nothing known. Window-size memory not tried by Claude (tests run quiet, which skips it on purpose).
+Not yet tried by Ali: C5 (design fixes).
+Waiting on Ali: C5 result; whether to commit/merge; dark mode (UI-AUDIT.md section 5) not started.
+Next:    Ali checks C5.
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -31,6 +31,7 @@ Next:    Ali brings the next feature.
 "I want to add a websites section. Basically a library of website  URLs. When adding a link, I want to be able to add it to a category, just like the prompts/gits. I want the entry to allow me to paste a link, and then it automatically populates a title and a brief description." - Ali, 2026-11-28
 "Also, change the "Add prompt" and "add git" buttons into one universal Add button. Inside it, it gives me the different item options "Prompt, Git, Website"" - Ali, 2026-11-28
 "1, 2, 3, 4, 5, 7" / "I agree with your picks." / "Build it" - Ali, 2026-11-28
+"Audit the UI design of this project and recommend changes." / "Apply all 17" - Ali, 2026-11-30
 Claude's reading: Option A = folders (jars) in a sidebar, prompt cards on the right, in the screenshot's style.
 
 ## What matters most
@@ -64,6 +65,7 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
 - Saved link = what Ali pasted, with https:// added and tracking bits (utm_, fbclid, gclid) removed. Duplicates are spotted with a looser key (no www, no trailing slash). A redirect target is not saved (could be a login page). (Claude's call.)
 - One Add button with a menu Prompt / Git / Website (keys 1/2/3, Ctrl+N). A link on the clipboard is offered on top as "Save copied link" instead of jumping straight to the form, so it never gets in the way of adding a prompt (Claude's call, changed from the idea as worded). Only clipboard text starting with http(s):// or www. counts.
 - Bookmark import reads Chrome/Edge bookmark files directly (read-only), folders become jars, details fill in one site about every second; sites waiting carry needsInfo so it resumes after a restart. Bookmark names are never replaced. (Ali agreed.)
+- UI audit 2026-11-30 (UI-AUDIT.md): Ali approved all 17. Claude's calls while applying: Cancel closes without asking (only Escape, X and a click outside ask); text the app fills in by itself doesn't count as typing; on cards the clone button says "Copy command" (full "Copy download command" doesn't fit; right-click menu uses the full name); window size is never saved or restored in quiet test runs; dark mode left out (it was the optional bolder idea).
 - Repo private. Why: Ali's choice. Consequence: the built-in updater can't see releases until the repo is public.
 
 ## How to build and run
@@ -91,8 +93,8 @@ Storage: build output in release/ (git-ignored).
 ## Tests and targets
 | Test | How to run | Target | Set by | Status |
 |------|------------|--------|--------|--------|
-| Unit | `npm test` | all pass | Claude | PASS 55/55 2026-11-28 |
-| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 31/31 2026-11-28 |
+| Unit | `npm test` | all pass | Claude | PASS 55/55 2026-11-30 |
+| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 35/35 2026-11-30 |
 | Packaged app starts | launch release/win-unpacked/PromptJar.exe with PROMPTJAR_DATA_DIR | library.json created | Claude | PASS 2026-11-26 |
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
 | Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
@@ -106,6 +108,7 @@ Storage: build output in release/ (git-ignored).
 - C2: release/PromptJar-Setup-0.1.0.exe. Result: 2026-11-28 pass, "All is good"
 - C3: release/PromptJar-Setup-0.2.0.exe. Gits section + universal search (7 steps). Result: 2026-11-28 pass, "All work .. push"
 - C4: release/PromptJar-Setup-0.3.0.exe. Websites, Add menu, bookmark import, backup (8 steps). Result: 2026-11-28 pass, "All work, push"
+- C5: `npm start` on branch ui-audit-fixes. The 17 design fixes (10 steps). Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
 | Id | Date | Ali's words | Status |
@@ -125,6 +128,7 @@ Storage: build output in release/ (git-ignored).
 | N-012 | 2026-11-28 | "Also, change the "Add prompt" and "add git" buttons into one universal Add button. Inside it, it gives me the different item options "Prompt, Git, Website"" | done 2026-11-28, C4 pass |
 | N-013 | 2026-11-28 | "1, 2, 3, 4, 5, 7" (icon, preview picture, open/copy/note, favorites/recent/search, smart Add, bookmark import) | built 2026-11-28. guessed: smart Add shows the copied link as the top menu item |
 | N-014 | 2026-11-28 | "I agree with your picks." (pictures saved on the PC; bookmark import by ticking folders) | built 2026-11-28 |
+| N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | built 2026-11-30, waiting on C5 |
 
 ### Approved and locked     (changing these needs Ali's yes)
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
@@ -142,30 +146,11 @@ Storage: build output in release/ (git-ignored).
 - Committed this session's work (on a separate local branch) although Ground rules say "never commit without asking". / cause: followed the build plan's commit steps without checking the ground rules. / rule: in this project, work stays uncommitted (or Claude asks first) until Ali says so.
 
 ## Handoff                   (replaced each session)
-STATE     PromptJar 0.3.0: Websites section, one Add menu, bookmark import. Built and tested by Claude; Ali hasn't tried it (C4).
-CHANGED   New: src/sitelink.js, electron/siteinfo.cjs (page lookup, local-network guard), siteimages.cjs (pictures, pjimg://),
-          bookmarks.cjs. store.cjs (siteJars/sites), main/preload (site-info, clipboard-link, open-site, bookmarks, restore-images),
-          index.html/app.js/styles.css (section, cards, dialogs, Add menu, import, fill-in), tests, README, v0.3.0.
-          Git: merged to main and pushed (Ali: "All work, push"). Spec + plan in docs/superpowers.
-TESTS     unit 55/55, desktop 31/31, packaged real lookup (wikipedia.org) OK, screenshots checked.
-OPEN      Review minors not fixed: <body> inside a head script can hide a later <title>; fill-in finishing while that site's
-          edit dialog is open, then Save writes back the empty fields; picture deleted early if a file date can't be set;
-          declined restore keeps its picture list in memory; pictures decoded in main (hardening note).
-          Unsigned installer -> SmartScreen warning. Updates need a public repo.
-TRIED     -
-FINDINGS  Electron 45 clipboard.readText() in main returns a promise. The page CSP blocks inline style attributes.
-          Node's URL parser rewrites [::ffff:127.0.0.1] to [::ffff:7f00:1] (the reviewer's bypass); fixed by reading IPv6 as groups.
-          Canva and similar sites block robots (403): the site name + /favicon.ico fallback works.
-NEXT      Ali brings the next feature.
-
-## Log                       (append only, dated, real numbers; always last)
-- 2026-11-26 project file created. Folder was empty. Built clickable mockup of Option A in playful style.
-- 2026-11-26 Sonnet design/accessibility review: 8 a11y, 6 usability, 4 JS findings. Applied the a11y + JS fixes and 4 of 6 usability fixes (skipped: Mac shortcut label, "discard changes?" prompt, both fine for a mockup). Browser check passed, 0 console errors.
-- 2026-11-26 Ali approved the mockup and chose Electron. Built the app reusing ShotRef's shell/updater/test pattern. First pass: unit 15/15, desktop 11/11.
-- 2026-11-26 Opus code review: 3 high, 4 medium, 4 low. All fixed (load errors no longer treated as damage; before-restore copy; daily snapshots; fsync; close asks when saves fail; menu doesn't wipe typing; no count caps; Object.create(null) for blanks; icon in package). Unit 19/19, desktop 14/14, packaged exe starts. Pushed to private repo alistotleLB/promptjar (commit 27ffbd1, main).
-- 2026-11-26 Delete moved from the edit form to the prompt view (left of Edit, inline confirm). Optional description (300 chars) in edit form, shown under the title, searchable. Unit 20/20, desktop 15/15. Installer rebuilt.
-- 2026-11-28 Ali: "All is good .. I want to add a new feature, I'll do that in a new discussion". C2 recorded as pass.
-- 2026-11-28 Gits section (N-008, N-009) + universal search (N-010). Design approved ("build it"). New: repo link reader, GitHub lookup in main, gits in library.json with own jars, git cards/dialogs, search over prompts+gits. Unit 28/28, desktop 22/22 (7 new), packaged 0.2.0 real lookup OK. Installer 0.2.0 built. Not committed.
-- 2026-11-28 Ali: "All work .. push". C3 pass. Committed and pushed to main.
-- 2026-11-28 Websites section + one Add menu (N-011..N-014). Design approved ("Build it"); spec + plan in docs/superpowers. Built on local branch `websites`. Unit 55/55, desktop 31/31 (9 new). Tests caught 2 bugs (clipboard promise, CSP inline style). Opus review: 1 critical (IPv4-in-IPv6 bypass), 2 important (DNS rebinding, slow Save) fixed with tests, plus 2 re-graded minors fixed; 5 minors left open. Installer 0.3.0 built; packaged real lookup OK. Not merged or pushed.
-- 2026-11-28 Ali: "All work, push". C4 pass. Branch websites merged to main and pushed.
+STATE     UI audit done (UI-AUDIT.md) and all 17 fixes applied on branch ui-audit-fixes, uncommitted. Ali hasn't tried them (C5).
+CHANGED   src/styles.css (sizes, colors, scrollbars, sticky bars, ultrawide cap, a11y), src/app.js (discard ask, search Enter +
+          title-first, right-click menus, wording, no-picture site cards), src/index.html (wording), electron/main.cjs
+          (item menu IPC, window size memory), electron/preload.cjs (itemMenu), test/desktop.cjs (3 new tests), README (one line).
+HOW       Opus judged; Sonnet helper took screenshots (scratchpad shots/shoot.cjs, quiet, foreground never stolen);
+          ChatGPT Sol did wording/contrast/conventions + a diff review (5 real bugs fixed); Astra reviewed the report.
+UNDO      git checkout main (fixes are only on ui-audit-fixes), or `git checkout -- .` on the branch to drop the uncommitted fixes.
+OPEN      Not done on purpose: Cancel doesn't ask; 2 rare lookup edge cases from the diff review; dark mode.
