@@ -316,6 +316,7 @@ function markUsed(p) { p.lastUsed = Date.now(); persist(); }
 let lastFocus = null;
 function openOverlay(id, focusSel) {
   const already = document.querySelector('.overlay.open');
+  if (already && already.id === 'dlgOverlay' && id !== '#dlgOverlay' && dlg) { dlgPending = dlg; dlg = null; } /* shown again when this closes */
   if (already) already.classList.remove('open'); else lastFocus = document.activeElement;
   $('.app').inert = true;
   $(id).classList.add('open');
@@ -354,16 +355,19 @@ function keepEditing() {
 }
 function closeOverlays() {
   formSnap = null; discardBack = null;
+  if (dlg && $('#dlgOverlay').classList.contains('open')) answerDlg(null); /* closed with Escape, the X or a click outside */
   $$('.overlay.open').forEach(o => o.classList.remove('open'));
   $('.app').inert = false;
   if (askResolve) { const r = askResolve; askResolve = null; r(false); }
-  if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+  if (lastFocus && lastFocus.isConnected && lastFocus.getClientRects().length) lastFocus.focus();
+  else if (lastFocus && lastFocus.isConnected) ($('#addBtn') || $('#q')).focus();
   else if (lastFocus && lastFocus.attributes) {
     const key = FOCUS_KEYS.find(k => lastFocus.hasAttribute(k));
     const el = key && document.querySelector(`[${key}="${CSS.escape(lastFocus.getAttribute(key))}"]`);
     (el || $('#q')).focus();
   }
   lastFocus = null;
+  if (dlgPending) { const p = dlgPending; dlgPending = null; setTimeout(() => { if (!dlg && !dlgPending) showDlg(p); }, 0); } /* a message that waited; a newer one wins */
 }
 
 let askResolve = null;
@@ -380,6 +384,96 @@ function ask(title, detail, yesLabel, danger, noLabel) {
 }
 $('#askYes').addEventListener('click', () => { const r = askResolve; askResolve = null; closeOverlays(); if (r) r(true); });
 $('#askNo').addEventListener('click', () => closeOverlays());
+
+/* ---------- PromptJar's own messages from the app (About, updates), asked by the main process ----------
+ * Everything that comes from outside (titles, notes, the file path) is set as text, never as HTML. */
+const JAR_ART = '<rect x="27" y="8" width="42" height="14" rx="5" fill="#1F2230"/><path d="M18 34a12 12 0 0 1 12-12h36a12 12 0 0 1 12 12v40a14 14 0 0 1-14 14H32a14 14 0 0 1-14-14z" fill="#F2683C" stroke="#1F2230" stroke-width="3"/><rect x="30" y="44" width="36" height="8" rx="4" fill="#FFF6EE"/><rect x="30" y="60" width="24" height="8" rx="4" fill="#FFF6EE"/>';
+const SPARKS = '<path class="dlg-pop" d="M10 18l2.5 5.5L18 26l-5.5 2.5L10 34l-2.5-5.5L2 26l5.5-2.5z" fill="#FBE7A6" stroke="#1F2230" stroke-width="2" stroke-linejoin="round"/><path class="dlg-pop" d="M86 6l1.8 4.2L92 12l-4.2 1.8L86 18l-1.8-4.2L80 12l4.2-1.8z" fill="#CDEBD9" stroke="#1F2230" stroke-width="2" stroke-linejoin="round"/>';
+const badge = (fill, inner) => `<g class="dlg-pop"><circle cx="78" cy="76" r="16" fill="${fill}" stroke="#1F2230" stroke-width="3"/>${inner}</g>`;
+const B_CHECK = '<path d="m71 76 5 5 9-10" fill="none" stroke="#1F2230" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
+const B_UP = '<path d="M78 85V68m0 0-6 6m6-6 6 6" fill="none" stroke="#1F2230" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
+const B_DOWN = '<path d="M78 67v17m0 0-6-6m6 6 6-6" fill="none" stroke="#1F2230" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
+const B_BANG = '<path d="M78 67v10" stroke="#1F2230" stroke-width="3.6" stroke-linecap="round"/><circle cx="78" cy="84" r="2.3" fill="#1F2230"/>';
+const B_INFO = '<path d="M78 74v10" stroke="#1F2230" stroke-width="3.6" stroke-linecap="round"/><circle cx="78" cy="68" r="2.3" fill="#1F2230"/>';
+const DLG_ART = {
+  about: SPARKS,
+  update: SPARKS + badge('#FDD6C4', B_UP),
+  downloading: badge('#D3E3F9', B_DOWN),
+  ready: badge('#CDEBD9', B_CHECK),
+  updated: SPARKS + badge('#CDEBD9', B_CHECK),
+  ok: badge('#CDEBD9', B_CHECK),
+  warn: badge('#FBE7A6', B_BANG),
+  info: badge('#D3E3F9', B_INFO),
+  checking: '<circle class="dlg-spin" cx="48" cy="52" r="44" fill="none" stroke="#F2683C" stroke-width="4" stroke-linecap="round" stroke-dasharray="40 236"/>',
+};
+const ICON_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
+let dlg = null, dlgPending = null;
+function whatsNewBox(spec) {
+  const box = mk('div', 'whats-new');
+  box.append(mk('h3', '', 'What’s new' + (spec.version ? ' in ' + spec.version : '')));
+  const notes = Array.isArray(spec.notes) ? spec.notes.slice(0, 12) : [];
+  if (notes.length) { const ul = mk('ul'); notes.forEach(n => ul.append(mk('li', '', n))); box.append(ul); }
+  else box.append(mk('p', 'none', 'No details were written for this version.'));
+  return box;
+}
+function renderDlg(spec) {
+  const kind = String(spec.kind || 'info');
+  $('#dlgOverlay .modal').className = 'modal narrow dlg dlg-k-' + kind;
+  $('#dlgArt').innerHTML = `<svg viewBox="0 0 96 96">${kind === 'checking' ? '<circle cx="48" cy="52" r="44" fill="none" stroke="#F6D9C8" stroke-width="4"/>' : ''}${JAR_ART}${DLG_ART[kind] || ''}</svg>`; /* fixed drawings, no outside text */
+  $('#dlgEyebrow').textContent = spec.eyebrow || '';
+  $('#dlgTitle').textContent = spec.title || 'PromptJar';
+  $('#dlgDetail').textContent = spec.detail || '';
+  const body = $('#dlgBody'); body.textContent = '';
+  if (kind === 'about') {
+    const mark = mk('p', 'about-mark'); mark.append('prompt', mk('b', '', 'jar'));
+    const facts = mk('div', 'about-facts');
+    const libRow = mk('div'); libRow.innerHTML = ICON_FOLDER;
+    const lt = mk('div'); lt.append(mk('b', '', 'Your library is saved on this computer'), mk('p', 'about-path', spec.path || ''));
+    const show = mk('button', 'inline-link', 'Show the folder'); show.type = 'button'; show.dataset.dlgFolder = ''; lt.append(show); libRow.append(lt);
+    const priv = mk('div'); priv.innerHTML = ICON_LOCK;
+    const pt = mk('div'); pt.append(mk('b', '', 'Private by design'), mk('p', '', 'PromptJar never sends your prompts anywhere. It only looks up the GitHub and website links you add.')); priv.append(pt);
+    facts.append(libRow, priv);
+    const center = mk('div', 'about-head'); center.append(mark, mk('span', 'about-ver', 'Version ' + (spec.version || '')), mk('p', 'about-tag', 'A playful library for your AI prompts, GitHub repos and websites, kept in colored jars.'));
+    body.append(center, facts);
+  }
+  if (kind === 'update') {
+    const v = mk('div', 'dlg-versions'); v.setAttribute('aria-label', 'From version ' + (spec.current || '') + ' to ' + (spec.version || ''));
+    v.append(mk('span', '', spec.current || ''));
+    v.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>');
+    v.append(mk('span', 'new', spec.version || ''));
+    body.append(v, whatsNewBox(spec));
+  }
+  if (kind === 'updated') body.append(whatsNewBox(spec));
+  if (kind === 'downloading') {
+    const start = Math.max(0, Math.min(100, Number(spec.progress) || 0));
+    const w = mk('div', 'dlg-progress'); const pr = mk('progress'); pr.max = 100; pr.value = start; pr.id = 'dlgBar'; pr.setAttribute('aria-label', 'Download progress');
+    const pct = mk('span', '', start + '%'); pct.id = 'dlgPct'; w.append(pr, pct); body.append(w);
+  }
+  const acts = $('#dlgActions'); acts.textContent = '';
+  const btns = Array.isArray(spec.buttons) && spec.buttons.length ? spec.buttons.slice(0, 3) : [{ id: 'ok', label: 'OK', style: 'ink' }];
+  btns.forEach(b => { const x = mk('button', 'btn btn-' + ({ orange: 'orange', ink: 'ink', ghost: 'ghost' }[b.style] || 'ghost'), b.label || 'OK'); x.type = 'button'; x.dataset.dlgAnswer = String(b.id || ''); acts.append(x); });
+}
+function showDlg(spec) {
+  const open = document.querySelector('.overlay.open');
+  if (open && open.id !== 'dlgOverlay') { dlgPending = spec; return; } /* never cover another window (a form, a question, half-filled blanks): wait until it closes */
+  dlg = spec; renderDlg(spec);
+  if (open && open.id === 'dlgOverlay') { $('#dlgActions').lastElementChild.focus(); return; }
+  openOverlay('#dlgOverlay', '#dlgActions .btn:last-child');
+}
+function answerDlg(choice) {
+  if (!dlg) return;
+  const id = dlg.id; dlg = null;
+  api.answerDialog(id, choice);
+}
+if (api.onDialog) {
+  api.onDialog(spec => { if (!spec || typeof spec !== 'object') return; dlgPending = null; showDlg(spec); });
+  api.onDialogProgress(pct => {
+    if (!dlg || dlg.kind !== 'downloading' || !$('#dlgBar')) return;
+    const v = Math.max(0, Math.min(100, Math.round(pct) || 0)); $('#dlgBar').value = v; $('#dlgPct').textContent = v + '%';
+  });
+}
 
 /* view + fill blanks */
 function blankValues() { const v = Object.create(null); $$('[data-blank]').forEach(i => { if (i.value.trim()) v[i.dataset.blank] = i.value.trim(); }); return v; }
@@ -1003,6 +1097,8 @@ document.addEventListener('click', e => {
   if (t.closest('#backupBtn')) { backup(); return; }
   if (t.closest('#restoreBtn')) { restore(); return; }
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
+  if (t.closest('[data-dlg-answer]')) { const c = t.closest('[data-dlg-answer]').dataset.dlgAnswer; answerDlg(c); closeOverlays(); return; }
+  if (t.closest('[data-dlg-folder]')) { api.showDataFolder(); return; }
 });
 let downOn = null;
 let preDownFocus = null;

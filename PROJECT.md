@@ -7,18 +7,18 @@ Repo: https://github.com/alistotleLB/promptjar (PRIVATE)
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   PromptJar 0.3.0 + design fixes from UI-AUDIT.md (all 17 findings, Ali: "Apply all 17", 2026-11-30).
-         New: asks "Discard what you typed?" before Escape / X / click-outside loses a form; Enter in search jumps
-         to the first result (title matches first); right-click menus on cards and jars (incl. Move to jar);
-         window remembers its size/place; smaller headings, one dark copy button, styled scrollbars, sticky
-         dialog buttons and sidebar footer, ultrawide width cap, a11y contrast fixes, clearer wording.
-Builds:  release/ still holds 0.3.0 (design fixes not built into an installer yet).
-Code:    branch ui-audit-fixes. Commit d5c1002 = save point (audit report only); the fixes are NOT committed.
-Tests:   npm test 55/55, test:desktop 35/35 (2026-11-30; 3 new: discard ask, search Enter, right-click move).
-Broken:  nothing known. Window-size memory not tried by Claude (tests run quiet, which skips it on purpose).
-Not yet tried by Ali: C5 (design fixes).
-Waiting on Ali: C5 result; whether to commit/merge; dark mode (UI-AUDIT.md section 5) not started.
-Next:    Ali checks C5.
+Works:   PromptJar 0.3.0 + the 17 design fixes (UI-AUDIT.md) + branded About and update windows (2026-11-30).
+         About, Check for updates and every update message are now PromptJar dialogs drawn by the page (no Windows
+         message boxes). Update available shows "What's new" (from the GitHub release notes), then a download
+         progress bar, then Restart now / Later. The first start after an update shows "What's new" once.
+Builds:  release/ still holds 0.3.0 (none of this is in an installer yet).
+Code:    branch ui-audit-fixes. bc4f4ef = the 17 design fixes (committed with Ali's yes). Dialog work NOT committed.
+Tests:   npm test 61/61, test:desktop 40/40 (2026-11-30; 5 new dialog tests, 6 new release-notes tests).
+Broken:  nothing known. Real GitHub updates can't be tried until the repo is public and a release exists;
+         tested with a stand-in (PROMPTJAR_TEST_UPDATE, source runs only).
+Not yet tried by Ali: C5 (design fixes), C6 (new About/update windows).
+Waiting on Ali: C5 + C6 results; whether to commit the dialog work; dark mode not started.
+Next:    Ali checks C5 and C6. For real What's new text, write each GitHub release's notes as a bullet list.
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -32,6 +32,7 @@ Next:    Ali checks C5.
 "Also, change the "Add prompt" and "add git" buttons into one universal Add button. Inside it, it gives me the different item options "Prompt, Git, Website"" - Ali, 2026-11-28
 "1, 2, 3, 4, 5, 7" / "I agree with your picks." / "Build it" - Ali, 2026-11-28
 "Audit the UI design of this project and recommend changes." / "Apply all 17" - Ali, 2026-11-30
+"Please revamp the About, and check for updates windows to fit the branding for the app. The same with any of fashioned popups .. Also, when a new update is available, give the user a What's New list." - Ali, 2026-11-30
 Claude's reading: Option A = folders (jars) in a sidebar, prompt cards on the right, in the screenshot's style.
 
 ## What matters most
@@ -66,12 +67,13 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
 - One Add button with a menu Prompt / Git / Website (keys 1/2/3, Ctrl+N). A link on the clipboard is offered on top as "Save copied link" instead of jumping straight to the form, so it never gets in the way of adding a prompt (Claude's call, changed from the idea as worded). Only clipboard text starting with http(s):// or www. counts.
 - Bookmark import reads Chrome/Edge bookmark files directly (read-only), folders become jars, details fill in one site about every second; sites waiting carry needsInfo so it resumes after a restart. Bookmark names are never replaced. (Ali agreed.)
 - UI audit 2026-11-30 (UI-AUDIT.md): Ali approved all 17. Claude's calls while applying: Cancel closes without asking (only Escape, X and a click outside ask); text the app fills in by itself doesn't count as typing; on cards the clone button says "Copy command" (full "Copy download command" doesn't fit; right-click menu uses the full name); window size is never saved or restored in quiet test runs; dark mode left out (it was the optional bolder idea).
+- About and update messages are drawn by the page (pj:dialog IPC), not Windows message boxes; a plain box is used only if the window isn't ready. A message never covers a half-typed form or a question: it waits until that closes. What's new = the GitHub release notes turned into up to 12 plain lines (HTML/Markdown stripped, shown as text only). The Windows file pickers (Back up / Restore) stay native: they are the system's own (Claude's calls).
 - Repo private. Why: Ali's choice. Consequence: the built-in updater can't see releases until the repo is public.
 
 ## How to build and run
 Install: `npm install` (if Electron's download is skipped: `node node_modules/electron/install.js`)
 Run:     `npm start`
-Test:    `npm test` (unit, <1 s) and `npm run test:desktop` (real app via playwright-core, ~30 s)
+Test:    `npm test` (unit, ~1 s) and `npm run test:desktop` (real app via playwright-core, ~75 s). While changing code run only related app tests: `npm run test:desktop -- gits backup` (name contains any word); full set once before handing over.
 Build:   `npm run dist:win` -> release/ (about 3 min)
 Icon:    `npm run icon` -> build/icon.png
 
@@ -93,8 +95,8 @@ Storage: build output in release/ (git-ignored).
 ## Tests and targets
 | Test | How to run | Target | Set by | Status |
 |------|------------|--------|--------|--------|
-| Unit | `npm test` | all pass | Claude | PASS 55/55 2026-11-30 |
-| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 35/35 2026-11-30 |
+| Unit | `npm test` | all pass | Claude | PASS 61/61 2026-11-30 |
+| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 40/40 2026-11-30 |
 | Packaged app starts | launch release/win-unpacked/PromptJar.exe with PROMPTJAR_DATA_DIR | library.json created | Claude | PASS 2026-11-26 |
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
 | Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
@@ -109,6 +111,7 @@ Storage: build output in release/ (git-ignored).
 - C3: release/PromptJar-Setup-0.2.0.exe. Gits section + universal search (7 steps). Result: 2026-11-28 pass, "All work .. push"
 - C4: release/PromptJar-Setup-0.3.0.exe. Websites, Add menu, bookmark import, backup (8 steps). Result: 2026-11-28 pass, "All work, push"
 - C5: `npm start` on branch ui-audit-fixes. The 17 design fixes (10 steps). Result: waiting
+- C6: `npm.cmd start` on branch ui-audit-fixes. Help > About PromptJar and Help > Check for updates (4 steps). Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
 | Id | Date | Ali's words | Status |
@@ -129,6 +132,8 @@ Storage: build output in release/ (git-ignored).
 | N-013 | 2026-11-28 | "1, 2, 3, 4, 5, 7" (icon, preview picture, open/copy/note, favorites/recent/search, smart Add, bookmark import) | built 2026-11-28. guessed: smart Add shows the copied link as the top menu item |
 | N-014 | 2026-11-28 | "I agree with your picks." (pictures saved on the PC; bookmark import by ticking folders) | built 2026-11-28 |
 | N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | built 2026-11-30, waiting on C5 |
+| N-016 | 2026-11-30 | "this doesnt seem like the new version" | the fixes had been wiped by the undo command; rebuilt from the session record, committed bc4f4ef on Ali's "Yes, save them" |
+| N-017 | 2026-11-30 | "Please revamp the About, and check for updates windows to fit the branding ... Also, when a new update is available, give the user a What's New list." | built 2026-11-30, waiting on C6 |
 
 ### Approved and locked     (changing these needs Ali's yes)
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
@@ -145,12 +150,14 @@ Storage: build output in release/ (git-ignored).
 
 - Committed this session's work (on a separate local branch) although Ground rules say "never commit without asking". / cause: followed the build plan's commit steps without checking the ground rules. / rule: in this project, work stays uncommitted (or Claude asks first) until Ali says so.
 
+- Gave Ali an "undo" command (git checkout -- . ; git checkout main) in a runnable box; it ran and wiped the uncommitted fixes. / cause: a destructive command offered as a one-click Run block. / rule: never put a command that throws work away in a runnable block; commit work to its side branch (with Ali's yes) before asking him to test.
+- npm start fails in Ali's PowerShell (scripts disabled). / rule: tell Ali to run npm.cmd start.
+
 ## Handoff                   (replaced each session)
-STATE     UI audit done (UI-AUDIT.md) and all 17 fixes applied on branch ui-audit-fixes, uncommitted. Ali hasn't tried them (C5).
-CHANGED   src/styles.css (sizes, colors, scrollbars, sticky bars, ultrawide cap, a11y), src/app.js (discard ask, search Enter +
-          title-first, right-click menus, wording, no-picture site cards), src/index.html (wording), electron/main.cjs
-          (item menu IPC, window size memory), electron/preload.cjs (itemMenu), test/desktop.cjs (3 new tests), README (one line).
-HOW       Opus judged; Sonnet helper took screenshots (scratchpad shots/shoot.cjs, quiet, foreground never stolen);
-          ChatGPT Sol did wording/contrast/conventions + a diff review (5 real bugs fixed); Astra reviewed the report.
-UNDO      git checkout main (fixes are only on ui-audit-fixes), or `git checkout -- .` on the branch to drop the uncommitted fixes.
-OPEN      Not done on purpose: Cancel doesn't ask; 2 rare lookup edge cases from the diff review; dark mode.
+STATE     On branch ui-audit-fixes: 17 design fixes committed (bc4f4ef); branded About/update dialogs + What's new built, uncommitted.
+CHANGED   electron/updater.cjs (asks through ctx.ask, test stand-in), electron/releasenotes.cjs (new), electron/main.cjs
+          (pageDialog, About, What's new after update, menu ids), electron/preload.cjs (onDialog/answerDialog),
+          src/index.html (#dlgOverlay), src/app.js (renderDlg/showDlg), src/styles.css (dialog styles), tests.
+HOW       Opus built it; ChatGPT Sol reviewed the diff. Screenshots: quiet Playwright run (scratchpad dlgshots/).
+UNDO      git checkout -- electron src test PROJECT.md drops the dialog work (asks Ali first); git checkout main = old version.
+OPEN      Real GitHub update untested (private repo). Dark mode not started. Cancel doesn't ask (by design).

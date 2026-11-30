@@ -29,8 +29,8 @@ let closeTimer = null;
 /* ---------- small settings file (update preference) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
 let settings = { autoUpdate: true };
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); if (s && s.bounds) settings.bounds = s.bounds; } catch (e) { /* first run */ } }
-function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(settings)); } catch (e) { console.error('PromptJar: settings', e); } }
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); if (s && s.bounds) settings.bounds = s.bounds; if (s && s.whatsNew && typeof s.whatsNew.version === 'string' && Array.isArray(s.whatsNew.notes)) settings.whatsNew = { version: s.whatsNew.version, notes: s.whatsNew.notes.map(String).slice(0, 12) }; } catch (e) { /* first run */ } }
+function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); } catch (e) { console.error('PromptJar: settings', e); } }
 
 function plainError(e) {
   const c = e && e.code;
@@ -40,6 +40,45 @@ function plainError(e) {
   return (e && e.message) || 'Unknown error.';
 }
 const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
+
+/* ---------- PromptJar's own dialogs (About, updates): drawn by the page in the app's style ----------
+ * spec: { kind, eyebrow, title, detail, notes[], buttons[{ id, label, style }], ... }. Resolves to the chosen button id,
+ * or null if the dialog was closed or replaced by a newer one. Before the page is ready, a plain Windows box is used. */
+let pageReady = false, dlgSeq = 0;
+const dlgWait = new Map(); /* id -> { res, ids: the button ids offered } */
+function dropDialogs() { for (const [k, w] of dlgWait) { dlgWait.delete(k); w.res(null); } }
+function pageDialog(spec) {
+  dropDialogs(); /* a newer dialog replaces an unanswered one */
+  if (!win || win.isDestroyed() || !pageReady) return nativeDialog(spec);
+  const id = ++dlgSeq;
+  const ids = (spec.buttons || []).map(b => b.id);
+  return new Promise(res => { dlgWait.set(id, { res, ids }); send('pj:dialog', { id, ...spec }); });
+}
+async function nativeDialog(spec) {
+  if (spec.kind === 'checking' || spec.kind === 'downloading') return null; /* progress-only: nothing to ask */
+  const btns = (spec.buttons || [{ id: 'ok', label: 'OK' }]).slice().reverse(); /* Windows puts the main choice first */
+  const notes = spec.notes && spec.notes.length ? '\n\nWhat’s new:\n' + spec.notes.map(n => '• ' + n).join('\n') : '';
+  const o = { type: spec.kind === 'warn' ? 'warning' : 'info', title: 'PromptJar', message: spec.title || 'PromptJar', detail: (spec.kind === 'about' ? 'Version ' + spec.version + '\nYour library: ' + spec.path : (spec.detail || '')) + notes, buttons: btns.map(b => b.label), defaultId: 0, cancelId: btns.length - 1 };
+  const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, o) : await dialog.showMessageBox(o);
+  return btns[r.response] ? btns[r.response].id : null;
+}
+ipcMain.on('pj:dialog-answer', (e, id, choice) => {
+  if (!win || e.sender !== win.webContents) return;
+  if (!Number.isSafeInteger(id)) return;
+  const w = dlgWait.get(id); if (!w) return;
+  if (choice !== null && !w.ids.includes(choice)) return;
+  dlgWait.delete(id); w.res(choice);
+});
+function showAbout() {
+  pageDialog({ kind: 'about', title: 'PromptJar', version: app.getVersion(), path: DATA_FILE, buttons: [{ id: 'check', label: 'Check for updates', style: 'ghost' }, { id: 'ok', label: 'Done', style: 'ink' }] })
+    .then(r => { if (r === 'check') updater.checkNow(true); });
+}
+/* after an update installs, the first start shows what's new in it (once) */
+function showWhatsNewOnce() {
+  const w = settings.whatsNew;
+  if (!w || w.version !== app.getVersion()) return;
+  setTimeout(() => pageDialog({ kind: 'updated', eyebrow: 'Updated', title: 'Welcome to PromptJar ' + w.version, detail: w.notes.length ? 'Here’s what’s new in this version.' : 'You’re on the newest version.', version: w.version, notes: w.notes, buttons: [{ id: 'ok', label: 'Let’s go', style: 'orange' }] }).then(() => { if (settings.whatsNew === w) { delete settings.whatsNew; saveSettings(); } }), 900);
+}
 const today = () => new Date().toISOString().slice(0, 10);
 
 /* ---------- IPC (the page is not trusted: check every input) ---------- */
@@ -197,10 +236,10 @@ function buildMenu() {
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: 'View', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Help', submenu: [
-      { label: 'Check for updates…', click: () => updater.checkNow(true) },
+      { id: 'check-updates', label: 'Check for updates…', click: () => updater.checkNow(true) },
       { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
       { type: 'separator' },
-      { label: 'About PromptJar', click: () => dialog.showMessageBox(win, { type: 'info', title: 'About PromptJar', message: 'PromptJar ' + app.getVersion(), detail: 'Your prompts are saved on this computer in:\n' + DATA_FILE + '\n\nPromptJar doesn’t send your prompts anywhere. It only looks up the GitHub and website links you add.', buttons: ['OK'] }) },
+      { id: 'about', label: 'About PromptJar', click: () => showAbout() },
     ] },
   ]));
 }
@@ -243,6 +282,9 @@ function createWindow() {
   });
   const wc = win.webContents;
   win.once('ready-to-show', () => { if (!quiet.on && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
+  wc.on('did-start-loading', () => { pageReady = false; dropDialogs(); });
+  wc.on('did-finish-load', () => { pageReady = true; showWhatsNewOnce(); });
+  wc.on('render-process-gone', () => { pageReady = false; dropDialogs(); });
   wc.on('will-navigate', e => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('context-menu', (e, p) => {
@@ -267,7 +309,7 @@ function createWindow() {
   /* Windows is shutting down or logging off: save right away (there may be no time to ask) */
   win.on('query-session-end', () => send('pj:flush', 'now'));
   win.on('session-end', () => send('pj:flush', 'now'));
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; pageReady = false; dropDialogs(); });
   win.loadFile(PAGE);
 }
 
@@ -277,7 +319,7 @@ else {
   app.whenReady().then(() => {
     app.setAppUserModelId('app.promptjar.desktop');
     loadSettings(); hardenSession(session.defaultSession);
-    updater.init({ getWin: () => win, getSettings: () => settings });
+    updater.init({ getWin: () => win, getSettings: () => settings, ask: pageDialog, progress: pct => send('pj:dialog-progress', pct), rememberNotes: r => { settings.whatsNew = { version: r.version, notes: r.notes }; saveSettings(); } });
     buildMenu();
     createWindow();
     updater.scheduleAutoCheck();

@@ -29,10 +29,10 @@ const gh = require('http').createServer((req, res) => {
 const ghReady = new Promise(r => gh.listen(0, '127.0.0.1', r));
 
 let n = 0;
-async function launch(dataDir, env) {
+async function launch(dataDir, env, profile) {
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
   await ghReady;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile' + (++n))], cwd: ROOT, env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + (profile || path.join(tmp, 'profile' + (++n)))], cwd: ROOT, env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
   apps.push(app);
   const page = await app.firstWindow();
   const errors = [];
@@ -777,6 +777,104 @@ t('right-click on a card offers its actions; Move to jar moves it', async () => 
   kill(a.app);
 });
 
+/* PromptJar's own messages (About, updates) are drawn by the page, never as Windows message boxes */
+const menuClick = (a, id) => a.app.evaluate(({ Menu }, id) => Menu.getApplicationMenu().getMenuItemById(id).click(), id);
+const dlgText = page => page.textContent('#dlgOverlay.open .modal');
+const FAKE_NOTES = '<h2>What&#39;s new</h2><ul><li>Faster <strong>search</strong></li><li>Right-click menus on cards</li></ul><p><strong>Full Changelog</strong>: v0.3.0...v9.9.0</p>';
+
+t('About is a PromptJar window: version, where the library is, and it closes with Escape', async () => {
+  const a = await launch();
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open');
+  const txt = await dlgText(a.page);
+  const ver = await a.app.evaluate(({ app }) => app.getVersion());
+  assert.match(txt, new RegExp('Version ' + ver.replace(/\./g, '\\.')));
+  assert.equal(await a.page.textContent('.about-path'), a.file);
+  assert.match(txt, /Private by design/);
+  assert.equal(await a.page.evaluate(() => document.activeElement.textContent), 'Done');
+  await a.page.keyboard.press('Escape');
+  await a.page.waitForSelector('#dlgOverlay:not(.open)', { state: 'attached' });
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('update available: What is new list, download with progress, then ready to restart', async () => {
+  const profile = path.join(tmp, 'profile-up');
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', notes: FAKE_NOTES, autoDelay: 600000 }) }, profile);
+  await menuClick(a, 'check-updates');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-checking');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
+  const items = await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent));
+  assert.deepEqual(items, ['Faster search', 'Right-click menus on cards']);
+  assert.match(await dlgText(a.page), /PromptJar 9\.9\.0 is here/);
+  assert.equal(await a.page.evaluate(() => document.activeElement.textContent), 'Download update');
+  await a.page.click('[data-dlg-answer="download"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-downloading');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  assert.match(await dlgText(a.page), /9\.9\.0 is ready/);
+  await a.page.click('[data-dlg-answer="later"]');
+  await a.page.waitForSelector('#dlgOverlay:not(.open)', { state: 'attached' });
+  const saved = JSON.parse(fs.readFileSync(path.join(profile, 'promptjar-settings.json'), 'utf8'));
+  assert.deepEqual(saved.whatsNew, { version: '9.9.0', notes: ['Faster search', 'Right-click menus on cards'] });
+  /* asking again goes straight to "ready" */
+  await menuClick(a, 'check-updates');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready');
+  await a.page.keyboard.press('Escape');
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('up to date and could-not-check messages are PromptJar windows too', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '0.0.0-same', autoDelay: 600000 }) });
+  const ver = await a.app.evaluate(({ app }) => app.getVersion());
+  kill(a.app);
+  const b = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: ver, autoDelay: 600000 }) });
+  await menuClick(b, 'check-updates');
+  await b.page.waitForSelector('#dlgOverlay.open .dlg-k-ok');
+  assert.match(await dlgText(b.page), /up to date/);
+  await b.page.click('[data-dlg-answer="ok"]');
+  kill(b.app);
+  const c = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ fail: 'getaddrinfo ENOTFOUND github.com', autoDelay: 600000 }) });
+  await menuClick(c, 'check-updates');
+  await c.page.waitForSelector('#dlgOverlay.open .dlg-k-warn');
+  assert.match(await dlgText(c.page), /couldn’t reach GitHub/);
+  kill(c.app);
+});
+
+t('after an update, the first start shows what is new once', async () => {
+  const profile = path.join(tmp, 'profile-after');
+  fs.mkdirSync(profile, { recursive: true });
+  const a0 = await launch(null, null, path.join(tmp, 'profile-ver'));
+  const ver = await a0.app.evaluate(({ app }) => app.getVersion());
+  kill(a0.app);
+  fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify({ autoUpdate: true, whatsNew: { version: ver, notes: ['A calmer look', 'Search jumps to the first result'] } }));
+  const a = await launch(null, null, profile);
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 });
+  assert.match(await dlgText(a.page), new RegExp('Welcome to PromptJar ' + ver.replace(/\./g, '\\.')));
+  assert.deepEqual(await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent)), ['A calmer look', 'Search jumps to the first result']);
+  await a.page.click('[data-dlg-answer="ok"]');
+  kill(a.app);
+  const saved = JSON.parse(fs.readFileSync(path.join(profile, 'promptjar-settings.json'), 'utf8'));
+  assert.equal(saved.whatsNew, undefined);
+  const b = await launch(null, null, profile);
+  await sleep(1500);
+  assert.equal(await b.page.$('#dlgOverlay.open'), null);
+  kill(b.app);
+});
+
+t('a message never covers a half-typed form: it waits until the form closes', async () => {
+  const a = await launch();
+  await pick(a.page, 'prompt');
+  await a.page.fill('#eName', 'Half typed');
+  await menuClick(a, 'about');
+  await sleep(300);
+  assert.equal(await a.page.$('#dlgOverlay.open'), null);
+  assert.equal(await a.page.inputValue('#eName'), 'Half typed');
+  await a.page.click('#editOverlay [data-close]:not(.x)');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  kill(a.app);
+});
+
 t('test runs stay quiet: the window is shown but see-through, unfocusable and never focused', async () => {
   const a = await launch();
   for (let i = 0; i < 50 && !(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(x => x.isVisible()))); i++) await new Promise(r => setTimeout(r, 100)); /* shown on ready-to-show */
@@ -786,14 +884,19 @@ t('test runs stay quiet: the window is shown but see-through, unfocusable and ne
   kill(a.app);
 });
 
+/* optional filter: `npm run test:desktop -- gits backup` runs only tests whose name contains any of the words (case-insensitive) */
+const words = process.argv.slice(2).map(w => w.toLowerCase());
+const picked = words.length ? tests.filter(x => words.some(w => x.name.toLowerCase().includes(w))) : tests;
+if (!picked.length) { console.log('No test name contains: ' + words.join(', ')); process.exit(1); }
+
 (async () => {
   let failed = 0;
-  for (const x of tests) {
+  for (const x of picked) {
     const t0 = Date.now();
     try { await x.fn(); console.log('ok   ' + x.name + ' (' + (Date.now() - t0) + ' ms)'); }
     catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(e && e.message || e).split('\n').slice(0, 14).join('\n     ')); }
   }
-  console.log(`\n${tests.length - failed}/${tests.length} passed`);
+  console.log(`\n${picked.length - failed}/${picked.length} passed` + (picked.length < tests.length ? ` (filtered: ${picked.length} of ${tests.length})` : ''));
   gh.close(); site.close();
   process.exit(failed ? 1 : 0);
 })();

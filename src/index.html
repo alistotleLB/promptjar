@@ -265,6 +265,19 @@
   </div>
 </div>
 
+<!-- PromptJar's own messages from the app itself: About and updates (filled in by app.js) -->
+<div class="overlay" id="dlgOverlay">
+  <div class="modal narrow dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgDetail">
+    <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="dlg-art" id="dlgArt" aria-hidden="true"></div>
+    <p class="dlg-eyebrow" id="dlgEyebrow"></p>
+    <h2 id="dlgTitle"></h2>
+    <p class="detail" id="dlgDetail"></p>
+    <div class="dlg-body" id="dlgBody"></div>
+    <div class="modal-actions" id="dlgActions"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span id="toastText"></span></div>
 
 <script src="blanks.js"></script>

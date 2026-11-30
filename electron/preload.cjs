@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld('promptjar', {
   closeCancel: () => ipcRenderer.send('pj:close-cancel'),
   version: ipcRenderer.sendSync('pj:version-sync'),
   onMenu: cb => ipcRenderer.on('pj:menu', (e, cmd) => cb(String(cmd))),
+  /* PromptJar's own dialogs (About, updates) asked by the main process; answer with the chosen button id or null */
+  onDialog: cb => ipcRenderer.on('pj:dialog', (e, spec) => cb(spec)),
+  onDialogProgress: cb => ipcRenderer.on('pj:dialog-progress', (e, pct) => cb(Number(pct))),
+  answerDialog: (id, choice) => ipcRenderer.send('pj:dialog-answer', Number(id), choice == null ? null : String(choice)),
   /* mode: 'close' (the window wants to close) or 'now' (Windows is shutting down: just save) */
   onFlush: cb => ipcRenderer.on('pj:flush', (e, mode) => { if (mode === 'close') ipcRenderer.send('pj:flush-ack'); cb(mode === 'close' ? 'close' : 'now'); }),
 });
