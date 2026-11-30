@@ -1,6 +1,7 @@
 /* PromptJar desktop shell. The page (src/index.html) is sandboxed with no network; it reaches the disk only through
  * preload.cjs, and every request is checked here. Shell pattern taken from ShotRef. */
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard, screen } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard, screen, nativeTheme } = require('electron');
+const theme = require('./theme.cjs');
 const quiet = require('./quiet.cjs'); /* test runs only: windows never come in front or take focus (see quiet.cjs) */
 const fs = require('fs');
 const path = require('path');
@@ -28,8 +29,8 @@ let closeTimer = null;
 
 /* ---------- small settings file (update preference) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
-let settings = { autoUpdate: true };
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); if (s && s.bounds) settings.bounds = s.bounds; if (s && s.whatsNew && typeof s.whatsNew.version === 'string' && Array.isArray(s.whatsNew.notes)) settings.whatsNew = { version: s.whatsNew.version, notes: s.whatsNew.notes.map(String).slice(0, 12) }; } catch (e) { /* first run */ } }
+let settings = { autoUpdate: true, theme: 'system' };
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && s.whatsNew && typeof s.whatsNew.version === 'string' && Array.isArray(s.whatsNew.notes)) settings.whatsNew = { version: s.whatsNew.version, notes: s.whatsNew.notes.map(String).slice(0, 12) }; } catch (e) { /* first run */ } }
 function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); } catch (e) { console.error('PromptJar: settings', e); } }
 
 function plainError(e) {
@@ -79,6 +80,21 @@ function showWhatsNewOnce() {
   if (!w || w.version !== app.getVersion()) return;
   setTimeout(() => pageDialog({ kind: 'updated', eyebrow: 'Updated', title: 'Welcome to PromptJar ' + w.version, detail: w.notes.length ? 'Here’s what’s new in this version.' : 'You’re on the newest version.', version: w.version, notes: w.notes, buttons: [{ id: 'ok', label: 'Let’s go', style: 'orange' }] }).then(() => { if (settings.whatsNew === w) { delete settings.whatsNew; saveSettings(); } }), 900);
 }
+/* ---------- theme: Match Windows / Light / Dark (View > Theme, or the sidebar button) ---------- */
+const windowBg = () => theme.windowBackground(settings.theme, nativeTheme.shouldUseDarkColors);
+function setTheme(t) {
+  settings.theme = theme.normalizeTheme(t);
+  nativeTheme.themeSource = settings.theme;
+  saveSettings();
+  buildMenu(); /* the View > Theme tick follows */
+  if (win && !win.isDestroyed()) win.setBackgroundColor(windowBg());
+  send('pj:theme-changed', settings.theme);
+}
+/* Windows switched light/dark while on Match Windows: keep the window's own background in step */
+nativeTheme.on('updated', () => { if (win && !win.isDestroyed()) win.setBackgroundColor(windowBg()); });
+ipcMain.handle('pj:get-theme', () => settings.theme);
+ipcMain.handle('pj:set-theme', (e, t) => { if (!win || e.sender !== win.webContents) return settings.theme; setTheme(t); return settings.theme; });
+
 const today = () => new Date().toISOString().slice(0, 10);
 
 /* ---------- IPC (the page is not trusted: check every input) ---------- */
@@ -234,7 +250,9 @@ function buildMenu() {
       { label: 'Exit', click: () => { if (win && !win.isDestroyed()) win.close(); else app.quit(); } },
     ] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [{ role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [
+      { label: 'Theme', submenu: theme.THEMES.map(t => ({ id: 'theme-' + t, label: theme.THEME_LABELS[t], type: 'radio', checked: settings.theme === t, click: () => setTheme(t) })) },
+      { type: 'separator' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Help', submenu: [
       { id: 'check-updates', label: 'Check for updates…', click: () => updater.checkNow(true) },
       { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
@@ -277,7 +295,7 @@ function rememberBounds() {
 }
 function createWindow() {
   win = new BrowserWindow({
-    ...savedBounds(), minWidth: 900, minHeight: 600, backgroundColor: '#FFF6EE', icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
+    ...savedBounds(), minWidth: 900, minHeight: 600, backgroundColor: windowBg(), icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   const wc = win.webContents;
@@ -318,7 +336,7 @@ else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); quiet.focus(win); } });
   app.whenReady().then(() => {
     app.setAppUserModelId('app.promptjar.desktop');
-    loadSettings(); hardenSession(session.defaultSession);
+    loadSettings(); nativeTheme.themeSource = settings.theme; hardenSession(session.defaultSession);
     updater.init({ getWin: () => win, getSettings: () => settings, ask: pageDialog, progress: pct => send('pj:dialog-progress', pct), rememberNotes: r => { settings.whatsNew = { version: r.version, notes: r.notes }; saveSettings(); } });
     buildMenu();
     createWindow();

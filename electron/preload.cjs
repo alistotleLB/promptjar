@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('promptjar', {
   closeOk: () => ipcRenderer.send('pj:close-ok'),
   closeCancel: () => ipcRenderer.send('pj:close-cancel'),
   version: ipcRenderer.sendSync('pj:version-sync'),
+  /* theme: 'system' | 'light' | 'dark' */
+  getTheme: () => ipcRenderer.invoke('pj:get-theme'),
+  setTheme: t => ipcRenderer.invoke('pj:set-theme', String(t)),
+  onThemeChanged: cb => ipcRenderer.on('pj:theme-changed', (e, t) => cb(String(t))),
   onMenu: cb => ipcRenderer.on('pj:menu', (e, cmd) => cb(String(cmd))),
   /* PromptJar's own dialogs (About, updates) asked by the main process; answer with the chosen button id or null */
   onDialog: cb => ipcRenderer.on('pj:dialog', (e, spec) => cb(spec)),
