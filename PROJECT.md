@@ -12,7 +12,7 @@ Works:   PromptJar 0.3.0 + the 17 design fixes (UI-AUDIT.md) + branded About and
          message boxes). Update available shows "What's new" (from the GitHub release notes), then a download
          progress bar, then Restart now / Later. The first start after an update shows "What's new" once.
 Builds:  release/ still holds 0.3.0 (none of this is in an installer yet).
-Code:    branch ui-audit-fixes. bc4f4ef = the 17 design fixes (committed with Ali's yes). Dialog work NOT committed.
+Code:    branch ui-audit-fixes. bc4f4ef = the 17 design fixes (committed with Ali's yes). Dialog work committed (Ali: "Yes, save it").
 Tests:   npm test 61/61, test:desktop 40/40 (2026-11-30; 5 new dialog tests, 6 new release-notes tests).
 Broken:  nothing known. Real GitHub updates can't be tried until the repo is public and a release exists;
          tested with a stand-in (PROMPTJAR_TEST_UPDATE, source runs only).
