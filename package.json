@@ -13,7 +13,8 @@
     "icon": "electron scripts/make-icon.cjs",
     "dist:win": "electron-builder --win --publish never",
     "installer-art": "electron scripts/make-installer-art.cjs",
-    "visual": "node test/visual.cjs"
+    "visual": "node test/visual.cjs",
+    "readme-shots": "node scripts/readme-shots.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

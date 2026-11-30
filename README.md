@@ -1,28 +1,125 @@
-# PromptJar
+<p align="center">
+  <img src="build/icon.png" width="110" alt="PromptJar icon">
+</p>
 
-A playful desktop library for your AI prompts, GitHub repos and websites. Keep everything in colored jars, find it with one search, and copy or open it in one click. In prompts, words in `{curly brackets}` become blanks you fill in before copying.
+<h1 align="center">PromptJar</h1>
 
-- **Prompts**: your prompt library, with blanks, favorites and recently used.
-- **Gits**: public GitHub repos. Paste a link and the title, description, stars, language and last update fill in by themselves. Open it on GitHub, copy the link or the download (`git clone`) command.
-- **Websites**: any web link. Paste a link and the title, description, site icon and preview picture fill in. Open it, copy the link, add your own note. **Import bookmarks** brings in folders from Chrome or Edge; details fill in quietly in the background.
+<p align="center"><b>Your best prompts, repos and links. One click away.</b></p>
 
-One **Add** button (Ctrl+N) adds any of the three. If a link is on your clipboard, it offers to save it straight away.
+<p align="center">
+  A playful desktop library for the AI prompts you reuse, the GitHub repos you want to remember and the websites you keep coming back to.<br>
+  Sort them into colored jars, find anything with one search, and copy or open it in one click.<br>
+  Free. Private. Works offline.
+</p>
 
-![PromptJar](build/icon.png)
+<p align="center">
+  <a href="https://github.com/alistotleLB/promptjar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/alistotleLB/promptjar?color=F2683C&label=release"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-F2683C"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/runs%20on-Windows%2010%20%7C%2011-1F2230">
+</p>
 
-## Your library
-- Saved on your computer in `Documents\PromptJar\library.json`; website pictures in `Documents\PromptJar\site-images\`. Nothing is sent anywhere. The only network requests are looking up the GitHub and website links you add (never links on your own computer or local network).
-- Every save keeps the previous version as `library.json.bak`, and the first save each day keeps a copy in `snapshots\` (last 14 days).
-- **Back up** (sidebar) saves everything, website pictures included, to one file. **Restore** brings one back and keeps a copy of what it replaced.
+<p align="center">
+  <a href="https://github.com/alistotleLB/promptjar/releases/latest"><b>⬇ Download for Windows</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
-## For developers
-```
+<p align="center">
+  <img src="docs/img/01-prompt-library.png" alt="PromptJar: a grid of prompt cards sorted into colored jars, with Fill in and copy buttons">
+</p>
+
+## Why PromptJar
+
+Good prompts get lost. They end up in old chats, sticky notes, a Notes file called "prompts FINAL 2", and twelve browser tabs you're scared to close. So you write the same prompt again from memory, and it comes out worse.
+
+PromptJar gives them a home. Save a prompt once, drop it in a jar, and it's there next time: one search away, one click to copy. Put `{blanks}` in it, and PromptJar asks you to fill them in before it copies, so one good prompt works for every topic, client and episode.
+
+The same goes for the GitHub repos you star and forget, and the websites you swear you'll come back to. Paste a link and PromptJar fills in the title, the description and the picture by itself.
+
+It was made by a TV producer who writes prompts all day and was tired of hunting for them.
+
+## What you can do
+
+- **Fill in the blanks, then copy.** Write `{topic}` or `{client}` in a prompt. When you copy it, PromptJar asks for each blank and pastes in your words.
+- **Keep it tidy in jars.** Colored jars with icons for video, writing, research, or whatever you like. Star your favorites, and see what you used last.
+- **Save GitHub repos in seconds.** Paste a repo link and the name, description, stars, language and last update appear. Open it, copy the link, or copy the `git clone` command.
+- **Save websites with a picture.** Paste any link and get the title, description, site icon and preview picture. Add your own note.
+- **Bring in your bookmarks.** Import folders from Chrome or Edge. They become jars, and the details fill in quietly in the background.
+- **Search everything at once.** One search box looks through prompts, repos and websites together. Press Enter to open the first result.
+- **Add anything from one button.** Press `Ctrl+N` for a prompt, git or website. Copied a link? PromptJar offers to save it straight away.
+- **Light or dark.** Pick a theme, or let PromptJar follow Windows.
+- **Never lose a prompt.** Every save keeps the previous version, a copy is kept each day for two weeks, and **Back up** puts your whole library in one file.
+- **Always up to date.** New versions download in the background, and PromptJar shows you what's new before and after you update.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/02-fill-in-the-blanks.png" alt="A prompt with two blanks filled in, ready to copy"><br><sub><b>Fill in the blanks.</b> One good prompt, every topic.</sub></td>
+    <td width="50%"><img src="docs/img/03-gits.png" alt="Saved GitHub repos with stars, language and last update"><br><sub><b>Gits.</b> Paste a link; stars, language and description fill in.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/img/04-websites.png" alt="Saved websites with preview pictures and site icons"><br><sub><b>Websites.</b> A visual library of the links you love.</sub></td>
+    <td width="50%"><img src="docs/img/05-one-search.png" alt="One search showing matching prompts and repos together"><br><sub><b>One search.</b> Prompts, repos and sites in one place.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/img/06-add-anything.png" alt="The Add menu: Prompt, Git or Website"><br><sub><b>One Add button.</b> Prompt, git or website: keys 1, 2, 3.</sub></td>
+    <td width="50%"><img src="docs/img/07-dark-mode.png" alt="PromptJar in dark mode"><br><sub><b>Dark mode.</b> Or follow Windows.</sub></td>
+  </tr>
+</table>
+
+## Download
+
+Get the latest version from the **[Releases page](https://github.com/alistotleLB/promptjar/releases/latest)**.
+
+| You want | Download | Notes |
+|---|---|---|
+| The app, installed like normal | `PromptJar-Setup-<version>.exe` | Start menu entry, updates itself |
+| The app, no install | `PromptJar-<version>-portable.exe` | Run it from anywhere. It doesn't update itself |
+
+> **Windows says "Windows protected your PC".** PromptJar isn't code-signed yet, so SmartScreen warns about any new app. Click **More info**, then **Run anyway**. All the source code is in this repository.
+
+## Quick start
+
+1. **Install and open PromptJar.** It starts with a few example prompts in five jars, so you can try it right away.
+2. **Copy a prompt.** Click **Fill in and copy** on a card, fill in the blanks, and paste it into ChatGPT, Claude or any AI tool.
+3. **Add your own.** Press `Ctrl+N` (or the orange **Add** button) and choose Prompt. Put words in `{curly brackets}` to make blanks.
+4. **Save a repo or a website.** Switch to **Gits** or **Websites** at the top left and paste a link. The details fill in by themselves.
+5. **Make it yours.** Click **New jar** to add a jar, pick its color and icon, and right-click any card to move it.
+
+## Private by design
+
+- Your library lives in one file on your computer: `Documents\PromptJar\library.json`. No account, no cloud, no tracking.
+- PromptJar never sends your prompts anywhere. It only goes online to look up the GitHub and website links you add, and to check for updates.
+- It never looks up links on your own computer or local network.
+
+## FAQ
+
+**Is it free?** Yes. PromptJar is open source under the MIT license.
+
+**Does it work with ChatGPT, Claude, Gemini or Midjourney?** Yes. PromptJar copies plain text, so it works with any AI tool you can paste into.
+
+**Do I need an account or internet?** No account, ever. Prompts work fully offline; looking up repos and websites needs internet.
+
+**Can I move my library to another computer?** Yes. Click **Back up**, then **Restore** on the other computer. Website pictures come along.
+
+**Mac or Linux?** Windows only for now.
+
+**Something broke, or you have an idea?** Please [open an issue](https://github.com/alistotleLB/promptjar/issues). Say what you did and what happened.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org) 18 or newer.
+
+```bash
 npm install
-npm start                # run from source
-npm test                 # unit tests (store, blanks, repo links, site links, page lookup, bookmarks)
-npm run test:desktop     # drives the real app with playwright-core
-npm run dist:win         # installer + portable exe in release/
+npm start
 ```
-If `npm install` skips Electron's download, run `node node_modules/electron/install.js`.
 
-Built with Electron. The page is sandboxed with no network access; all disk, GitHub and website access goes through `electron/main.cjs`. Website pictures reach the page through the read-only `pjimg://` scheme.
+Tests, the Windows build and how the code fits together are in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+
+## Credits and license
+
+PromptJar is released under the [MIT license](LICENSE).
+
+Built with [Electron](https://www.electronjs.org) and [electron-updater](https://www.electron.build/auto-update). Fonts: [Bricolage Grotesque](https://fonts.google.com/specimen/Bricolage+Grotesque) and [Figtree](https://fonts.google.com/specimen/Figtree) (SIL Open Font License).
