@@ -12,14 +12,14 @@ Works:   PromptJar 0.4.0 (2026-11-30): 17 design fixes, dark mode, branded About
          a live update line, What's new, Check for updates, licences and copyright; What's new after updating comes
          from CHANGELOG.md (shipped in the app); branded assisted installer (cream/navy art, no "for me/all users" page,
          "Open PromptJar" at the end); dialogs never fall back to Windows message boxes.
-Builds:  release/PromptJar-Setup-0.4.0.exe + portable + latest.yml (2026-11-30 19:04, not published).
-Code:    branch ui-audit-fixes (release prep uncommitted when this was written).
+Builds:  0.4.0 RELEASED 2026-11-30 (https://github.com/alistotleLB/promptjar/releases/tag/v0.4.0). Repo made PUBLIC (Ali, 2026-11-30). Feed checked: latest.yml matches.
+Code:    main = ui-audit-fixes (fast-forwarded), tag v0.4.0.
 Tests:   npm test 72/72, test:desktop 46/46 (2026-11-30). No test window came to the front (polled every 200 ms).
          npm run visual: 8 screenshots checked (About light/dark/licences, update ready, What's new before/after, small window).
 Broken:  nothing known. Installer pages not looked at by a person yet (only compiled).
 Not yet tried by Ali: C5 (design fixes), C6 (About/update windows), C7 (dark mode), C8 (0.4.0 installer).
-Waiting on Ali: whether to make the repo public (needed for in-app updates), then publish 0.4.0.
-Next:    merge ui-audit-fixes into main, publish v0.4.0 on GitHub Releases.
+Waiting on Ali: C8 (install 0.4.0 from the release page).
+Next:    Ali runs C8. Not checked: an older installed copy being offered 0.4.0 (0.3.0 could not see the private repo).
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -149,7 +149,7 @@ Storage: build output in release/ (git-ignored).
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
 - 2026-11-26 "Everything works great!": the mockup's look and behavior.
 - 2026-11-26 "Yes, Electron": platform.
-- 2026-11-26 "let's keep it private for now": repo visibility.
+- 2026-11-26 "let's keep it private for now", changed 2026-11-30 "Make it public": repo is public.
 - 2026-11-28 "build it": the Gits design in docs/superpowers/specs/2026-11-28-gits-design.md.
 - 2026-11-28 "Build it": the Websites + universal Add design in docs/superpowers/specs/2026-11-28-websites-design.md.
 
