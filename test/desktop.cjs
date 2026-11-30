@@ -910,6 +910,19 @@ t('theme menu click changes the page live, and Match Windows follows the system'
   kill(a.app);
 });
 
+t('dark focus is one thin cream ring (search and every control)', async () => {
+  const a = await launch();
+  await a.page.emulateMedia({ colorScheme: null });
+  await menuClick(a, 'theme-dark');
+  await waitBg(a.page, DARK_BG);
+  await a.page.keyboard.press('Control+k');
+  const ring = sel => a.page.evaluate(s => { const c = getComputedStyle(document.querySelector(s)); return [c.outlineWidth, c.outlineOffset]; }, sel);
+  assert.deepEqual(await ring('.search'), ['2px', '2px']);
+  await a.page.focus('#themeBtn'); await a.page.keyboard.press('Shift+Tab'); await a.page.keyboard.press('Tab');
+  assert.deepEqual(await ring('#themeBtn'), ['2px', '2px']);
+  kill(a.app);
+});
+
 t('a junk theme in the settings file opens as Match Windows', async () => {
   const profile = path.join(tmp, 'theme-junk');
   fs.mkdirSync(profile, { recursive: true });

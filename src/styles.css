@@ -21,7 +21,7 @@
   --link-hover:#A33A17; --warn-ink:#8A5A00; --blank-bg:#FBE7A6; --blank-ink:#6B4E05; --toast-ok:#7FE0A8; --toast-err:#FF9C8F;
   /* tints and shadows */
   --tint-1:rgba(31,34,48,.06); --tint-2:rgba(31,34,48,.08); --overlay:rgba(31,34,48,.45); --shadow-soft:rgba(31,34,48,.15);
-  --card-lift:0 6px 0 #1F2230; --search-shadow:0 5px 0 #1F2230; --search-focus-shadow:0 5px 0 #F2683C; --search-line:2.5px; --pop-shadow:#1F2230;
+  --card-lift:0 6px 0 #1F2230; --search-shadow:0 5px 0 #1F2230; --search-focus-shadow:0 5px 0 #F2683C; --search-line:2.5px; --pop-shadow:#1F2230; --card-lift-y:-3px;
   /* jar colours: background + readable ink on it */
   --peach:#FDD6C4; --peach-ink:#8A3414; --mint:#CDEBD9; --mint-ink:#1E5B3A; --butter:#FBE7A6; --butter-ink:#6B4E05;
   --pink:#F6D3E9; --pink-ink:#7D2358; --sky:#D3E3F9; --sky-ink:#1F4A80; --lilac:#E3DAF7; --lilac-ink:#4B2E83;
@@ -37,7 +37,7 @@
 :root{
   color-scheme:dark;
   --bg:#1A1C26; --bg-2:#20232F; --surface:#262A38; --modal-bg:#20232F;
-  --text:#F5EEE6; --muted:#B4AFA8; --preview:#D2CCC4; --placeholder:#C2BCB4; --faint:#A39F99; --star-off:#A39F99;
+  --text:#F5EEE6; --muted:#B4AFA8; --preview:#D2CCC4; --placeholder:#D2CCC4; --faint:#A39F99; --star-off:#A39F99;
   --line:rgba(245,238,230,.8); --card-line:#3E4356; --card-line-hover:#565D75; --dash:#8A8794; --empty-dash:#3E4356; --divider:#353A4C; --divider-2:#3E4356;
   --focus:#F5EEE6; --scroll:#3E4356; --scroll-hover:#565D75;
   --solid:#F5EEE6; --solid-hover:#E2D9CE; --on-solid:#1A1C26;
@@ -45,15 +45,12 @@
   --danger:#FF8A80; --ok:#7FD6A4; --accent-text:#F47A52;
   --link-hover:#FF9A70; --warn-ink:#F2C46B; --blank-bg:#5C4C17; --blank-ink:#FBE7A6; --toast-ok:#1F7A4B; --toast-err:#B3261E;
   --tint-1:rgba(245,238,230,.06); --tint-2:rgba(245,238,230,.10); --overlay:rgba(8,9,14,.6); --shadow-soft:rgba(0,0,0,.3);
-  --card-lift:0 2px 0 rgba(0,0,0,.35); --search-shadow:0 2px 0 #3E4356; --search-focus-shadow:none; --search-line:1.5px; --pop-shadow:rgba(0,0,0,.45);
+  --card-lift:0 2px 0 rgba(0,0,0,.35); --search-shadow:0 2px 0 #3E4356; --search-focus-shadow:none; --search-line:1.5px; --pop-shadow:rgba(0,0,0,.45); --card-lift-y:-2px;
   --peach:#8A4630; --peach-ink:#FFE3D6; --mint:#2E6A4C; --mint-ink:#D9F2E3; --butter:#7A6420; --butter-ink:#FFF0C2;
   --pink:#7E3266; --pink-ink:#FBE3F1; --sky:#2F5688; --sky-ink:#E0ECFC; --lilac:#5A4590; --lilac-ink:#EEE8FB;
   --sand:#6E5A3C; --sand-ink:#F5EADB; --sage:#4F6330; --sage-ink:#E8F0D8;
   --art-ink:#F5EEE6; --art-cream:#FFF6EE; --spin-track:#3E4356;
 }
-/* one cream focus ring with a thin dark gap, everywhere */
-:focus-visible{outline-width:2px;outline-offset:2px}
-.search:focus-within{outline-width:2px;outline-offset:2px;border-color:var(--text)}
 }
 .c-peach{--jar:var(--peach);--jar-ink:var(--peach-ink)}
 .c-mint{--jar:var(--mint);--jar-ink:var(--mint-ink)}
@@ -157,7 +154,7 @@ body.loading .app{visibility:hidden}
 
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:20px}
 .card{position:relative;background:var(--surface);border:2.5px solid var(--card-line);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:10px;transition:transform .15s ease,box-shadow .15s ease}
-.card:hover,.card:focus-within{transform:translateY(-3px);box-shadow:var(--card-lift);border-color:var(--card-line-hover)}
+.card:hover,.card:focus-within{transform:translateY(var(--card-lift-y));box-shadow:var(--card-lift);border-color:var(--card-line-hover)}
 .card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .tag{font-size:13px;font-weight:700;padding:3px 12px;border-radius:var(--r-pill);background:var(--jar);color:var(--jar-ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .star{position:relative;z-index:1;border:0;background:none;padding:6px;border-radius:10px;display:grid;place-items:center;color:var(--star-off)}
@@ -392,3 +389,12 @@ select{cursor:pointer}
 @media (max-height:700px){.dlg-art svg{width:72px;height:72px}.modal.dlg{padding-top:22px}.about-mark{font-size:34px}}
 .about-head{text-align:center}
 @media (max-height:700px){.whats-new ul{max-height:none;overflow:visible}}
+
+/* dark theme: one cream focus ring with a thin dark gap, everywhere. Last in the file so the components' own
+ * 3px focus rules above don't win. */
+@media (prefers-color-scheme:dark){
+:focus-visible,.search:focus-within{outline-width:2px;outline-offset:2px}
+.add-menu button:focus-visible{outline-width:2px;outline-offset:-4px}
+.search:focus-within{border-color:var(--text)}
+.pick input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+}
