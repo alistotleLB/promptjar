@@ -61,6 +61,7 @@ for (const [name, t] of [['light', lightRoot], ['dark', darkRoot]]) {
     for (const [fg, bg] of TEXT) check(fg, bg, 4.5);
     for (const j of JARS) check(j + '-ink', j, 4.5);
     for (const [fg, bg] of LINES) check(fg, bg, 3);
+    if (name === 'dark') for (const bg of ['surface', 'bg', 'bg-2', 'modal-bg']) check('scroll', bg, 3); /* light keeps its soft scrollbar */
     assert.deepEqual(bad, []);
   });
 }

@@ -13,7 +13,7 @@ Works:   PromptJar 0.3.0 + 17 design fixes + branded About/update windows + DARK
          from the approved mockups. Light mode is pixel-identical to before (checked on 8 screens).
 Builds:  release/ still holds 0.3.0 (none of this is in an installer yet).
 Code:    branch ui-audit-fixes. Dark mode = commits b82a417..HEAD (4 steps + review fixes).
-Tests:   npm test 68/68, test:desktop 44/44 (2026-11-30; new: colour/contrast test, theme unit tests, 4 theme app tests).
+Tests:   npm test 68/68, test:desktop 45/45 (2026-11-30; new: colour/contrast test, theme unit tests, 5 theme/focus app tests).
          No test window came to the front during the full run (foreground polled every 200 ms).
 Broken:  nothing known. Windows' own light/dark flip while open is Electron's job; tested with a stand-in.
 Not yet tried by Ali: C5 (design fixes), C6 (About/update windows), C7 (dark mode).

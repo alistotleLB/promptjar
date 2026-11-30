@@ -923,6 +923,16 @@ t('dark focus is one thin cream ring (search and every control)', async () => {
   kill(a.app);
 });
 
+t('the selected jar edit pencil shows fully when it has keyboard focus', async () => {
+  const a = await launch();
+  await a.page.click('.jar-row .nav-btn');
+  await a.page.focus('.jar-row:has(.nav-btn[aria-current="true"]) .nav-btn');
+  await a.page.keyboard.press('Tab');
+  const o = await a.page.evaluate(() => { const e = document.activeElement; return [e.classList.contains('jar-edit'), getComputedStyle(e).opacity]; });
+  assert.deepEqual(o, [true, '1']);
+  kill(a.app);
+});
+
 t('a junk theme in the settings file opens as Match Windows', async () => {
   const profile = path.join(tmp, 'theme-junk');
   fs.mkdirSync(profile, { recursive: true });

@@ -39,7 +39,7 @@
   --bg:#1A1C26; --bg-2:#20232F; --surface:#262A38; --modal-bg:#20232F;
   --text:#F5EEE6; --muted:#B4AFA8; --preview:#D2CCC4; --placeholder:#D2CCC4; --faint:#A39F99; --star-off:#A39F99;
   --line:rgba(245,238,230,.8); --card-line:#3E4356; --card-line-hover:#565D75; --dash:#8A8794; --empty-dash:#3E4356; --divider:#353A4C; --divider-2:#3E4356;
-  --focus:#F5EEE6; --scroll:#3E4356; --scroll-hover:#565D75;
+  --focus:#F5EEE6; --scroll:#7A8099; --scroll-hover:#959BB2;
   --solid:#F5EEE6; --solid-hover:#E2D9CE; --on-solid:#1A1C26;
   --card-btn:#353A4C; --card-btn-hover:#434A61; --card-btn-ink:#F5EEE6; --card-btn-line:#4A5066; --card-btn-line-hover:#F5EEE6;
   --danger:#FF8A80; --ok:#7FD6A4; --accent-text:#F47A52;
@@ -99,6 +99,7 @@ body.loading .app{visibility:hidden}
 .jar-row:has(.nav-btn[aria-current="true"]) .jar-edit{opacity:.4}
 .jar-row:has(.nav-btn[aria-current="true"]) .jar-edit:hover,.jar-row:has(.nav-btn[aria-current="true"]):hover .jar-edit{opacity:1}
 .jar-edit:hover{background:var(--tint-2)}
+.jar-row:has(.nav-btn[aria-current="true"]) .jar-edit:focus-visible{opacity:1} /* keyboard focus always shows it fully */
 .jar-edit svg{width:17px;height:17px}
 .new-jar{color:var(--muted)}
 .new-jar .swatch{background:none;border:2px dashed var(--dash);color:var(--muted)}
@@ -397,4 +398,6 @@ select{cursor:pointer}
 .add-menu button:focus-visible{outline-width:2px;outline-offset:-4px}
 .search:focus-within{border-color:var(--text)}
 .pick input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+/* links in the yellow duplicate notice keep the notice's own text colour on hover (orange was too faint) */
+.dup .inline-link:hover{color:inherit}
 }
