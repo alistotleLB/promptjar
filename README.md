@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/alistotleLB/promptjar/releases/latest/download/PromptJar-Setup.exe"><img alt="Download PromptJar for Windows" src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-free-C8481F?style=for-the-badge"></a>
+  <a href="https://github.com/alistotleLB/promptjar/releases/latest/download/PromptJar-Setup.exe"><img alt="Download PromptJar for Windows" src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-C8481F?style=for-the-badge"></a>
 </p>
 
 <p align="center">

@@ -7,19 +7,18 @@ Repo: https://github.com/alistotleLB/promptjar (PUBLIC since 2026-11-30)
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   0.4.1 on branch audit-fixes (UNCOMMITTED, 2026-12-04): all fixes from the technical audit (Claude + Astra second opinion).
-         Missing library file -> opened from .bak/newest snapshot with a notice (was: silent fresh start, .bak overwritten);
-         closing with a half-typed form asks first; prompts up to 200,000 chars; older copies keep newer fields + format number;
-         read-only mode opens no forms; restore refused while saves fail; website links keep #part; search ~13x faster at 2,000 prompts.
-         First-run tour (5 steps, once on a fresh install, Help > Take the tour); About: Created by line, GitHub page, Take the tour.
-Released: 0.4.0 (2026-11-30, https://github.com/alistotleLB/promptjar/releases/tag/v0.4.0). Repo PUBLIC.
-Code:    main = v0.4.0. audit-fixes = main + uncommitted fixes, version 0.4.1, CHANGELOG entry written.
-Tests:   npm test 82/82, test:desktop 50/50 (2026-12-04). No test window came to the front (polled every 200 ms).
-         Screens before/after compared: identical apart from a 1-px text shift inside some cards.
+Works:   0.4.1 RELEASED 2026-12-04 (https://github.com/alistotleLB/promptjar/releases/tag/v0.4.1): technical-audit fixes
+         (safer library recovery, 200,000-char prompts, ask before closing a half-typed form, faster search), first-run tour,
+         About links, one-click portable download of new versions.
+Released: 0.4.1 (Ali: "release" / "Yes, publish"). Files: Setup-0.4.1.exe 122 MB + blockmap, 0.4.1-portable.exe 111 MB, latest.yml,
+         and PromptJar-Setup.exe (same installer, fixed name for the README's one-click button). Repo PUBLIC.
+Code:    main = v0.4.1 (audit-fixes fast-forwarded into main). README: orange Download button + 4 install steps at the top.
+Tests:   npm test 82/82, test:desktop 53/53 (2026-12-04, before release). No test Electron left running.
+Feed:    releases/latest/download/latest.yml says 0.4.1, sha512 matches the installer; both download links answer 200.
+         Not checked: an installed 0.4.0 actually offering 0.4.1 (Ali's C10).
 Broken:  nothing known.
-Not yet tried by Ali: C5, C6, C7, C8, C9 (audit fixes).
-Waiting on Ali: C9 (and C8).
-Next:    C9 -> release 0.4.1 (desktop-release skill).
+Not yet tried by Ali: C5, C6, C7, C8, C9 (shipped without C9), C10.
+Next:    Ali runs C10. Each release: upload a copy of the installer named PromptJar-Setup.exe (README button links to it).
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -134,6 +133,7 @@ Storage: build output in release/ (git-ignored).
 - C6: `npm.cmd start` on branch ui-audit-fixes. Help > About PromptJar and Help > Check for updates (4 steps). Result: waiting
 - C7: `npm.cmd start` on branch ui-audit-fixes. Dark mode (5 steps: View > Theme each choice; sidebar button cycles; reopen keeps it; Match Windows + flip Windows' colour mode; look over cards, Add menu, a prompt, Edit, Gits, Websites, About). Result: waiting
 - C9: `npm.cmd start` on branch audit-fixes (0.4.1). 1) Add a prompt, type a name, close the window with X: it stays open and asks. 2) Paste a very long prompt (over 20,000 characters): all of it is saved. 3) Save a website link with #/something in it and open it: the same page opens. 4) Help > About says 0.4.1, has "Created by Ali Chehade Farhat", and GitHub page opens the repo. 5) Help > Take the tour: 5 steps, each pointing at the right control; Skip and Escape close it. Result: waiting
+- C10: installed PromptJar 0.4.0. 1) Open it: within a minute it downloads 0.4.1 and offers Restart to update. 2) See what's new lists the 0.4.1 items. 3) Restart to update: it reopens, What's new in 0.4.1 shows once. 4) Help > About says 0.4.1. 5) On github.com/alistotleLB/promptjar the orange Download button downloads PromptJar-Setup.exe. Result: waiting
 - C8: release/PromptJar-Setup-0.4.0.exe. Installer looks like PromptJar (welcome art, no 'for me/all users' page, 'Open PromptJar' at the end); after it opens, What's new 0.4.0 shows once; Help > About shows the update line, What's new, Licences. Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
