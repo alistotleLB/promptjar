@@ -6,10 +6,10 @@ at most 5 per version, each `Name: what it does for you`.
 ## 0.4.1 - 2026-12-04
 
 - Safer library: if your prompts file goes missing or gets damaged, PromptJar opens your latest backup and tells you.
-- Long prompts: a prompt can now be up to 200,000 characters (it was 20,000).
-- Nothing typed is lost on close: closing PromptJar with a half-typed prompt asks first.
-- Quick tour: a five-step tour shows new users around (replay it any time from Help > Take the tour).
-- Faster search with big libraries.
+- Long prompts: a prompt can now hold up to 200,000 characters (it was 20,000).
+- Nothing typed is lost: closing PromptJar with a half-typed prompt asks first.
+- Quick tour: five short steps show you around. Replay it from Help > Take the tour.
+- General performance and stability improvements.
 
 ## 0.4.0 - 2026-11-30
 

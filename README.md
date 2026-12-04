@@ -19,10 +19,21 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/alistotleLB/promptjar/releases/latest"><b>⬇ Download for Windows</b></a> ·
+  <a href="https://github.com/alistotleLB/promptjar/releases/latest/download/PromptJar-Setup.exe"><img alt="Download PromptJar for Windows" src="https://img.shields.io/badge/%E2%AC%87%20Download%20for%20Windows-free-C8481F?style=for-the-badge"></a>
+</p>
+
+<p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#download">Other downloads</a> ·
   <a href="#faq">FAQ</a>
 </p>
+
+**How to install, in 4 steps**
+
+1. Click the orange **Download for Windows** button above. The file `PromptJar-Setup.exe` is saved to your Downloads folder.
+2. Open that file (double-click it in Downloads, or click it at the bottom or top of your browser).
+3. If Windows shows **"Windows protected your PC"**, click **More info**, then **Run anyway**. (PromptJar is safe; it just isn't signed yet.)
+4. Click **Next** through the installer and finish with **Open PromptJar**. Next time, start it from the Start menu or the desktop icon.
 
 <p align="center">
   <img src="docs/img/01-prompt-library.png" alt="PromptJar: a grid of prompt cards sorted into colored jars, with Fill in and copy buttons">
@@ -74,8 +85,8 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 
 | You want | Download | Notes |
 |---|---|---|
-| The app, installed like normal | `PromptJar-Setup-<version>.exe` | Start menu entry, updates itself |
-| The app, no install | `PromptJar-<version>-portable.exe` | Run it from anywhere. It doesn't update itself |
+| The app, installed like normal | [`PromptJar-Setup.exe`](https://github.com/alistotleLB/promptjar/releases/latest/download/PromptJar-Setup.exe) | Start menu entry, updates itself |
+| The app, no install | `PromptJar-<version>-portable.exe` | Run it from anywhere. It doesn't update itself, but tells you when a new version is out |
 
 > **Windows says "Windows protected your PC".** PromptJar isn't code-signed yet, so SmartScreen warns about any new app. Click **More info**, then **Run anyway**. All the source code is in this repository.
 
