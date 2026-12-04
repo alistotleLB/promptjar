@@ -3,7 +3,7 @@
  * published update yet; the automatic check stays silent.
  * Flow: check (on start, and Help > Check for updates / About) -> the update downloads in the background (progress in
  * About, the taskbar, and a window when asked by hand) -> "Restart to update" / "See what's new" / Later (Later installs
- * it the next time PromptJar closes). The portable .exe can't replace itself, so it only offers the download page.
+ * it the next time PromptJar closes). The portable .exe can't replace itself, so it offers to download the new one.
  * getStatus() feeds the update line in About; every change is also pushed through ctx.status.
  * Every message is shown by the page in PromptJar's own style (ctx.ask), never as a Windows message box.
  * Tests: PROMPTJAR_TEST_UPDATE (source runs only, never in the installed app) fakes GitHub's answer, see fakeUpdater(). */
@@ -114,12 +114,16 @@ async function checkNow(manual) {
   await download({ version: info.version, notes }, manual);
 }
 
-/* the portable .exe can't replace itself: it only points to the download page */
+/* the new portable .exe itself (same name as package.json "portable.artifactName", release tag vX.Y.Z) */
+const portableFile = v => 'https://github.com/alistotleLB/promptjar/releases/download/v' + v + '/PromptJar-' + v + '-portable.exe';
+/* the portable .exe can't replace itself: one click downloads the new one (the release page is there too) */
 async function offerPortable(version, notes) {
+  const direct = /^\d+\.\d+\.\d+$/.test(String(version)); /* a plain version number, or only the release page is offered */
   const r = await ask({ kind: 'update', eyebrow: 'Update available', title: 'PromptJar ' + version + ' is here', version, current: app.getVersion(), notes,
-    detail: 'You have ' + app.getVersion() + '. This portable copy doesn’t update itself: download the new one from the release page.',
-    buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'page', label: 'Open download page', style: 'orange' }] });
-  if (r === 'page') shell.openExternal(RELEASES_PAGE);
+    detail: 'You have ' + app.getVersion() + '. This portable copy doesn’t update itself: download the new one and use it instead of this one.',
+    buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, ...(direct ? [{ id: 'page', label: 'Release page', style: 'ghost' }, { id: 'download', label: 'Download ' + version, style: 'orange' }] : [{ id: 'page', label: 'Open download page', style: 'orange' }])] });
+  if (r === 'download') shell.openExternal(portableFile(version));
+  else if (r === 'page') shell.openExternal(RELEASES_PAGE);
 }
 
 function showDownloading() {

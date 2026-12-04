@@ -84,6 +84,8 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
   3-direction mockups): a ring in the focus colour around the real control, the rest dimmed, a small dialog-style card beside it; 5 steps (sections,
   jars, Add, search, a card's copy button), one sentence each, Next/Back/Skip, last button "Let's go". Marked seen when it starts (closing half way
   doesn't bring it back). About: "Created by Ali Chehade Farhat" (replaces the © line), links GitHub page / Take the tour / Licences.
+- Portable copy updates (2026-12-04, Ali: "Yes, direct download"): the update window offers Later / Release page / Download X.Y.Z; Download opens
+  releases/download/vX.Y.Z/PromptJar-X.Y.Z-portable.exe (name from package.json portable.artifactName, so keep both in step). Tested with a fake update only.
 
 ## How to build and run
 Install: `npm install` (if Electron's download is skipped: `node node_modules/electron/install.js`)
@@ -155,6 +157,7 @@ Storage: build output in release/ (git-ignored).
 | N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | built 2026-11-30, waiting on C5 |
 | N-016 | 2026-11-30 | "this doesnt seem like the new version" | the fixes had been wiped by the undo command; rebuilt from the session record, committed bc4f4ef on Ali's "Yes, save them" |
 | N-017 | 2026-11-30 | "Please revamp the About, and check for updates windows to fit the branding ... Also, when a new update is available, give the user a What's New list." | built 2026-11-30, waiting on C6 |
+| N-021 | 2026-12-04 | "if someone is on the portable version, do they get an update is available notice with a link to download the update manually?" / "Yes, direct download" | built and committed 2026-12-04, test passes |
 | N-020 | 2026-12-04 | "Complete the tour and the about me, then commit" | built and committed 2026-12-04 on audit-fixes, waiting on C9 |
 | N-019 | 2026-12-04 | "audit this project using the technical audit skill. Use Astra for a second opinion." / "go ahead with all proposed fixes" | built 2026-12-04 on audit-fixes (uncommitted), waiting on Ali's yes to commit + C9 |
 | N-018 | 2026-11-30 | "Let's create a dark mode for the app." / "I'd like the app to have a manual switch, as well as an option to follow windows." / mockup feedback (softer borders, quieter copy buttons, brighter previews and jars, slimmer search, softer hover, one focus ring) / "Yes, commit and build" | built 2026-11-30, waiting on C7 |

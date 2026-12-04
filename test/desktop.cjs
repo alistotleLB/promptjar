@@ -911,6 +911,26 @@ t('update found: it downloads by itself, then Restart to update with See what is
   kill(a.app);
 });
 
+t('portable copy: the automatic check says a new version is out, with its notes, and one click downloads the new portable file', async () => {
+  const a = await launch(null, { PORTABLE_EXECUTABLE_DIR: tmp, PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, notes: FAKE_NOTES }) });
+  await a.app.evaluate(({ shell }) => { global.__opened = []; shell.openExternal = async u => { global.__opened.push(u); }; });
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update', { timeout: 10000 });
+  const txt = await dlgText(a.page);
+  assert.match(txt, /PromptJar 9\.9\.0 is here/);
+  assert.match(txt, /portable copy doesn’t update itself/);
+  assert.match(await a.page.textContent('.whats-new'), /Faster search/);
+  assert.deepEqual(await a.page.$$eval('#dlgActions .btn', b => b.map(x => x.textContent)), ['Later', 'Release page', 'Download 9.9.0']);
+  await a.page.click('[data-dlg-answer="download"]');
+  await sleep(200);
+  assert.deepEqual(await a.app.evaluate(() => global.__opened), ['https://github.com/alistotleLB/promptjar/releases/download/v9.9.0/PromptJar-9.9.0-portable.exe']);
+  /* nothing is downloaded, and About says where to get it */
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
+  assert.match(await a.page.textContent('.about-upd-text'), /9\.9\.0 is out\. This portable copy doesn’t update itself/);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
 t('the automatic check downloads quietly and then offers Restart to update', async () => {
   const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300 }) });
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
