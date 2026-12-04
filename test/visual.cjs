@@ -20,7 +20,7 @@ async function launch({ env, settings, size, dark } = {}) {
   const profile = path.join(tmp, 'p' + (++n));
   if (settings) { fs.mkdirSync(profile, { recursive: true }); fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify(settings)); }
   const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + profile], cwd: ROOT,
-    env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_DATA_DIR: path.join(tmp, 'd' + n), PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none'), ...(env || {}) } });
+    env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: path.join(tmp, 'd' + n), PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none'), ...(env || {}) } });
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));

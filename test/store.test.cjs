@@ -73,13 +73,15 @@ test('normalize rejects things that are not a PromptJar library', () => {
   assert.equal(store.normalizeLibrary({ app: 'other', jars: [], prompts: [] }), null);
 });
 
-test('normalize drops broken prompts and rehomes orphans', () => {
+test('normalize drops broken prompts and rehomes orphans; a prompt without a name keeps its text', () => {
   const lib = store.defaultLibrary();
-  lib.prompts.push({ id: 'x1', jarId: lib.jars[0].id, title: '', text: 'no title' });
+  lib.prompts.push({ id: 'x1', jarId: lib.jars[0].id, title: '', text: 'no title here\nsecond line' });
+  lib.prompts.push({ id: 'x3', jarId: lib.jars[0].id, title: 'Empty', text: '   ' });
   lib.prompts.push({ id: 'x2', jarId: 'gone', title: 'Orphan', text: 'hello' });
   lib.prompts.push('nonsense');
   const n = store.normalizeLibrary(lib);
-  assert.equal(n.prompts.find(p => p.id === 'x1'), undefined);
+  assert.equal(n.prompts.find(p => p.id === 'x1').title, 'no title here');
+  assert.equal(n.prompts.find(p => p.id === 'x3'), undefined);
   assert.equal(n.prompts.find(p => p.id === 'x2').jarId, n.jars[0].id);
   assert.ok(n.prompts.every(p => typeof p === 'object'));
 });
@@ -204,4 +206,88 @@ test('websites: bad entries dropped, bad picture names blanked, missing title us
   assert.equal(s.image, 'abc123def.jpg');
   assert.equal(s.needsInfo, true);
   assert.equal(s.fav, false);
+});
+
+/* ---------- audit 2026-12-04: recovery and older copies ---------- */
+const dirOf = f => path.dirname(f);
+const mine = title => { const l = store.defaultLibrary(); l.prompts[0].title = title; return l; };
+
+test('missing file but a .bak: the .bak is opened, the user is told, and the .bak survives the next save', async () => {
+  const f = tmpFile();
+  fs.writeFileSync(f + '.bak', JSON.stringify(mine('My precious prompt')));
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.prompts[0].title, 'My precious prompt');
+  assert.match(notice, /missing.*last backup/);
+  await store.saveLibrary(f, library);
+  assert.equal(JSON.parse(fs.readFileSync(f + '.bak', 'utf8')).prompts[0].title, 'My precious prompt');
+});
+
+test('missing file, no .bak: the newest daily copy is opened', async () => {
+  const f = tmpFile();
+  fs.mkdirSync(path.join(dirOf(f), 'snapshots'));
+  fs.writeFileSync(path.join(dirOf(f), 'snapshots', 'library-2026-11-01.json'), JSON.stringify(mine('Older')));
+  fs.writeFileSync(path.join(dirOf(f), 'snapshots', 'library-2026-12-01.json'), JSON.stringify(mine('Newest')));
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.prompts[0].title, 'Newest');
+  assert.match(notice, /2026-12-01/);
+});
+
+test('damaged file and a .bak that can not be read right now: stops instead of starting fresh', async () => {
+  const f = tmpFile();
+  fs.writeFileSync(f, '{ broken');
+  fs.mkdirSync(f + '.bak'); /* reading a folder fails like a locked file */
+  await assert.rejects(store.loadLibrary(f));
+  assert.equal(fs.readFileSync(f, 'utf8'), '{ broken');
+});
+
+test('a newer PromptJar’s fields and format number survive an older copy saving the file', async () => {
+  const f = tmpFile();
+  const lib = store.defaultLibrary();
+  lib.version = 3; lib.settingsSync = { on: true };
+  lib.prompts[0].tags = ['client', 'video'];
+  lib.jars[0].order = 4;
+  lib.sites.push({ id: 's1', url: 'https://ex.com/', title: 'Ex', jarId: lib.siteJars[0].id, rating: 5 });
+  lib.repos.push({ id: 'r1', owner: 'openai', repo: 'whisper', title: 'whisper', jarId: lib.repoJars[0].id, pinned: true });
+  await store.saveLibrary(f, lib);
+  const back = (await store.loadLibrary(f)).library;
+  assert.equal(back.version, 3);
+  assert.deepEqual(back.settingsSync, { on: true });
+  assert.deepEqual(back.prompts[0].tags, ['client', 'video']);
+  assert.equal(back.jars[0].order, 4);
+  assert.equal(back.sites[0].rating, 5);
+  assert.equal(back.repos[0].pinned, true);
+  assert.equal(store.normalizeLibrary({ ...lib, version: 'junk' }).version, store.FORMAT);
+});
+
+test('a partly damaged file opens, tells the user, and keeps the original aside', async () => {
+  const f = tmpFile();
+  const lib = store.defaultLibrary(); lib.repos = 'oops';
+  fs.writeFileSync(f, JSON.stringify(lib));
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.prompts.length, 11);
+  assert.match(notice, /damaged \(1 item/);
+  const kept = fs.readdirSync(dirOf(f)).filter(n => n.startsWith('library.repaired-'));
+  assert.equal(kept.length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dirOf(f), kept[0]), 'utf8')).repos, 'oops');
+});
+
+test('leftover temp files from a crash are removed; kept copies stop at 10', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, store.defaultLibrary());
+  fs.writeFileSync(f + '.tmp-123-abc12', 'half');
+  fs.writeFileSync(f + '.bak.tmp-123-abc12', 'half');
+  for (let i = 10; i < 25; i++) fs.writeFileSync(path.join(dirOf(f), 'library.before-restore-2026-11-' + i + 'T10-00-00.json'), '{}');
+  await store.loadLibrary(f);
+  const names = fs.readdirSync(dirOf(f));
+  assert.ok(!names.some(n => n.includes('.tmp-')), names.join(', '));
+  await store.keepCopy(f, 'before-restore');
+  const kept = fs.readdirSync(dirOf(f)).filter(n => n.startsWith('library.before-restore-')).sort();
+  assert.equal(kept.length, 10);
+  assert.ok(!kept.includes('library.before-restore-2026-11-10T10-00-00.json'), 'the oldest went first');
+});
+
+test('prompts up to 200,000 characters are kept whole', () => {
+  const lib = store.defaultLibrary();
+  lib.prompts[0].text = 'x'.repeat(150000);
+  assert.equal(store.normalizeLibrary(lib).prompts[0].text.length, 150000);
 });

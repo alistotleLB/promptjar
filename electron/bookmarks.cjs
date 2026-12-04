@@ -1,16 +1,17 @@
 /* Reads Chrome's and Edge's bookmarks (read-only) for "Import bookmarks". Main process only.
  * The browsers keep them as JSON in %LOCALAPPDATA%\<browser>\User Data\<profile>\Bookmarks.
- * PROMPTJAR_BOOKMARKS_DIR stands in for %LOCALAPPDATA% in the tests. */
+ * PROMPTJAR_BOOKMARKS_DIR stands in for %LOCALAPPDATA% in the tests (source runs only). */
 const fs = require('fs');
 const path = require('path');
 const { normalizeSiteUrl } = require('../src/sitelink.js');
+const { devEnv } = require('./devonly.cjs');
 
 const BROWSERS = [
   { name: 'Chrome', dir: ['Google', 'Chrome', 'User Data'] },
   { name: 'Edge', dir: ['Microsoft', 'Edge', 'User Data'] },
 ];
 const MAX_FILE = 50 * 1024 * 1024;
-const localAppData = () => process.env.PROMPTJAR_BOOKMARKS_DIR || process.env.LOCALAPPDATA || '';
+const localAppData = () => devEnv('PROMPTJAR_BOOKMARKS_DIR') || process.env.LOCALAPPDATA || '';
 
 function readJson(file) {
   try {

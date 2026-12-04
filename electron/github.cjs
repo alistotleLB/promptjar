@@ -1,8 +1,9 @@
 /* Looks up a public GitHub repo (no sign-in). Runs in the main process only; the page never touches the network.
- * PROMPTJAR_GITHUB_API can point it at a fake server for the tests. */
+ * PROMPTJAR_GITHUB_API can point it at a fake server for the tests (source runs only). */
 const { validName } = require('../src/repolink.js');
+const { devEnv } = require('./devonly.cjs');
 
-const API = (process.env.PROMPTJAR_GITHUB_API || 'https://api.github.com').replace(/\/+$/, '');
+const API = (devEnv('PROMPTJAR_GITHUB_API') || 'https://api.github.com').replace(/\/+$/, '');
 const LIMITS = { title: 120, description: 300, language: 40 };
 
 /* only these fields ever leave this file, cleaned */

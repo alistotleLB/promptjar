@@ -1,25 +1,25 @@
 # PromptJar (prompt library app)
 Owner: Ali. Started 2026-11-26.
 Read this before doing anything. Claude updates it at the end of every session.
-Repo: https://github.com/alistotleLB/promptjar (PRIVATE)
+Repo: https://github.com/alistotleLB/promptjar (PUBLIC since 2026-11-30)
 
 ## One sentence
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   PromptJar 0.4.0 (2026-11-30): 17 design fixes, dark mode, branded About/update windows, plus release prep:
-         updates download in the background then offer "Restart to update" / "See what's new"; About shows version,
-         a live update line, What's new, Check for updates, licences and copyright; What's new after updating comes
-         from CHANGELOG.md (shipped in the app); branded assisted installer (cream/navy art, no "for me/all users" page,
-         "Open PromptJar" at the end); dialogs never fall back to Windows message boxes.
-Builds:  0.4.0 RELEASED 2026-11-30 (https://github.com/alistotleLB/promptjar/releases/tag/v0.4.0). Repo made PUBLIC (Ali, 2026-11-30). Feed checked: latest.yml matches.
-Code:    main = ui-audit-fixes (fast-forwarded), tag v0.4.0.
-Tests:   npm test 72/72, test:desktop 46/46 (2026-11-30). No test window came to the front (polled every 200 ms).
-         npm run visual: 8 screenshots checked (About light/dark/licences, update ready, What's new before/after, small window).
-Broken:  nothing known. Installer pages not looked at by a person yet (only compiled).
-Not yet tried by Ali: C5 (design fixes), C6 (About/update windows), C7 (dark mode), C8 (0.4.0 installer).
-Waiting on Ali: C8 (install 0.4.0 from the release page).
-Next:    Ali runs C8. Not checked: an older installed copy being offered 0.4.0 (0.3.0 could not see the private repo).
+Works:   0.4.1 on branch audit-fixes (UNCOMMITTED, 2026-12-04): all fixes from the technical audit (Claude + Astra second opinion).
+         Missing library file -> opened from .bak/newest snapshot with a notice (was: silent fresh start, .bak overwritten);
+         closing with a half-typed form asks first; prompts up to 200,000 chars; older copies keep newer fields + format number;
+         read-only mode opens no forms; restore refused while saves fail; website links keep #part; search ~13x faster at 2,000 prompts.
+         First-run tour (5 steps, once on a fresh install, Help > Take the tour); About: Created by line, GitHub page, Take the tour.
+Released: 0.4.0 (2026-11-30, https://github.com/alistotleLB/promptjar/releases/tag/v0.4.0). Repo PUBLIC.
+Code:    main = v0.4.0. audit-fixes = main + uncommitted fixes, version 0.4.1, CHANGELOG entry written.
+Tests:   npm test 82/82, test:desktop 50/50 (2026-12-04). No test window came to the front (polled every 200 ms).
+         Screens before/after compared: identical apart from a 1-px text shift inside some cards.
+Broken:  nothing known.
+Not yet tried by Ali: C5, C6, C7, C8, C9 (audit fixes).
+Waiting on Ali: C9 (and C8).
+Next:    C9 -> release 0.4.1 (desktop-release skill).
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -73,6 +73,17 @@ Out (for now): accounts, sharing, sync, AI features, phone version. Gits: privat
 - Dark mode (2026-11-30, spec docs/superpowers/specs/2026-11-30-dark-mode-design.md): every colour is a token in styles.css :root; a prefers-color-scheme:dark block redefines them. The choice (settings.theme: system/light/dark, junk -> system) drives nativeTheme.themeSource, so page, title bar and menus follow. Colours, soft card outlines, charcoal card buttons and the single cream focus ring were picked by Ali from mockups. Claude's calls: sidebar button cycles Match Windows > Light > Dark; red/green/orange TEXT get lighter dark versions while button fills stay; dialog shadows are soft black in dark; light keeps its one 4.47:1 orange eyebrow (pre-existing, light must not change).
 - Release prep 2026-11-30 (Ali: "make sure to implement all of the above before publishing"): updates download in the background on their own (Ali's global rule); a manual check shows the download window. Ready = Later / See what's new / Restart to update; Later installs on close. What's new before updating = GitHub release notes; after updating = CHANGELOG.md, shown once when the version goes up, never on a fresh install (no settings file); a settings file without lastVersion counts as an update from 0.3.0. About: update line (live), What's new, Check for updates (Restart to update when ready), licences, copyright. Dialogs asked before the page is ready wait for it (no Windows message box). Installer: assisted NSIS skinned via build/installer.nsh + BMP art (npm run installer-art); directory/progress pages stay system white (NSIS limit).
 - Repo public since 2026-11-30 (Ali chose it so in-app updates work; it was private before).
+- Technical audit 2026-12-04 (Ali: "go ahead with all proposed fixes"). Claude's calls while fixing: a missing file opens the .bak, then the newest daily
+  snapshot; a safety copy that exists but is locked stops the start (read-only) rather than starting fresh; a partly damaged file opens with a notice and the
+  original kept as library.repaired-*; a prompt without a name keeps its text (named after its first line); kept copies stop at 10 of each kind;
+  snapshot day = local date. Website links keep the #part (a "jump to text" #:~:text= is dropped); for duplicates only #/… and #!… count.
+  Read-only mode: forms don't open (toast says why). Closing with a half-typed form: window stays, the form's "Discard what you typed?" shows.
+  Cards use content-visibility:auto (search 567 ms -> 43 ms at 2,000 prompts). Bookmark fill-in saves at most every 5 s and redraws one card.
+  Backups too big with pictures (>500 MB) are written without pictures and say so. Test switches only work from source (electron/devonly.cjs).
+- Tour + About (2026-12-04, Ali: "Complete the tour and the about me, then commit"). Built in the app's existing look (design-devibify "new screen" tier, so no
+  3-direction mockups): a ring in the focus colour around the real control, the rest dimmed, a small dialog-style card beside it; 5 steps (sections,
+  jars, Add, search, a card's copy button), one sentence each, Next/Back/Skip, last button "Let's go". Marked seen when it starts (closing half way
+  doesn't bring it back). About: "Created by Ali Chehade Farhat" (replaces the © line), links GitHub page / Take the tour / Licences.
 
 ## How to build and run
 Install: `npm install` (if Electron's download is skipped: `node node_modules/electron/install.js`)
@@ -102,8 +113,8 @@ Storage: build output in release/ (git-ignored).
 ## Tests and targets
 | Test | How to run | Target | Set by | Status |
 |------|------------|--------|--------|--------|
-| Unit | `npm test` | all pass | Claude | PASS 72/72 2026-11-30 |
-| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 46/46 2026-11-30 |
+| Unit | `npm test` | all pass | Claude | PASS 82/82 2026-12-04 |
+| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 50/50 2026-12-04 |
 | Packaged app starts | launch release/win-unpacked/PromptJar.exe with PROMPTJAR_DATA_DIR | library.json created | Claude | PASS 2026-11-26 |
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
 | Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
@@ -120,6 +131,7 @@ Storage: build output in release/ (git-ignored).
 - C5: `npm start` on branch ui-audit-fixes. The 17 design fixes (10 steps). Result: waiting
 - C6: `npm.cmd start` on branch ui-audit-fixes. Help > About PromptJar and Help > Check for updates (4 steps). Result: waiting
 - C7: `npm.cmd start` on branch ui-audit-fixes. Dark mode (5 steps: View > Theme each choice; sidebar button cycles; reopen keeps it; Match Windows + flip Windows' colour mode; look over cards, Add menu, a prompt, Edit, Gits, Websites, About). Result: waiting
+- C9: `npm.cmd start` on branch audit-fixes (0.4.1). 1) Add a prompt, type a name, close the window with X: it stays open and asks. 2) Paste a very long prompt (over 20,000 characters): all of it is saved. 3) Save a website link with #/something in it and open it: the same page opens. 4) Help > About says 0.4.1, has "Created by Ali Chehade Farhat", and GitHub page opens the repo. 5) Help > Take the tour: 5 steps, each pointing at the right control; Skip and Escape close it. Result: waiting
 - C8: release/PromptJar-Setup-0.4.0.exe. Installer looks like PromptJar (welcome art, no 'for me/all users' page, 'Open PromptJar' at the end); after it opens, What's new 0.4.0 shows once; Help > About shows the update line, What's new, Licences. Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
@@ -143,6 +155,8 @@ Storage: build output in release/ (git-ignored).
 | N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | built 2026-11-30, waiting on C5 |
 | N-016 | 2026-11-30 | "this doesnt seem like the new version" | the fixes had been wiped by the undo command; rebuilt from the session record, committed bc4f4ef on Ali's "Yes, save them" |
 | N-017 | 2026-11-30 | "Please revamp the About, and check for updates windows to fit the branding ... Also, when a new update is available, give the user a What's New list." | built 2026-11-30, waiting on C6 |
+| N-020 | 2026-12-04 | "Complete the tour and the about me, then commit" | built and committed 2026-12-04 on audit-fixes, waiting on C9 |
+| N-019 | 2026-12-04 | "audit this project using the technical audit skill. Use Astra for a second opinion." / "go ahead with all proposed fixes" | built 2026-12-04 on audit-fixes (uncommitted), waiting on Ali's yes to commit + C9 |
 | N-018 | 2026-11-30 | "Let's create a dark mode for the app." / "I'd like the app to have a manual switch, as well as an option to follow windows." / mockup feedback (softer borders, quieter copy buttons, brighter previews and jars, slimmer search, softer hover, one focus ring) / "Yes, commit and build" | built 2026-11-30, waiting on C7 |
 
 ### Approved and locked     (changing these needs Ali's yes)
@@ -164,10 +178,10 @@ Storage: build output in release/ (git-ignored).
 - npm start fails in Ali's PowerShell (scripts disabled). / rule: tell Ali to run npm.cmd start.
 
 ## Handoff                   (replaced each session)
-STATE     On branch ui-audit-fixes: dark mode built and committed in 4 steps (b82a417, e0cc97b, 55d2d90, + step 4).
-CHANGED   src/styles.css (all colours as tokens + dark block), src/app.js + index.html (SVG art classes, #themeBtn),
-          electron/theme.cjs (new), electron/main.cjs (settings.theme, nativeTheme, View > Theme, pj:get/set-theme),
-          electron/preload.cjs, tests (theme-css, theme, 3 desktop). Plan/spec in docs/superpowers.
-HOW       Opus, inline (no helpers). Screenshots: scratchpad shots.cjs (quiet, emulateMedia null).
-UNDO      git revert the 4 dark-mode commits; nothing else depends on them.
-OPEN      Windows' own flip only checked via a stand-in (Ali's C7 step 4).
+STATE     Branch audit-fixes, committed on Ali's "then commit" (2026-12-04). Version 0.4.1 + CHANGELOG entry ready. Not merged, not released.
+CHANGED   electron/store.cjs (recovery, unknown fields kept, atomic copies, pruning, leftovers), main.cjs, preload.cjs, siteinfo.cjs (own
+          addresses, DNS deadline), siteimages.cjs, github.cjs, bookmarks.cjs, devonly.cjs (new), src/app.js, sitelink.js, index.html, styles.css,
+          tests (+10 unit, +4 desktop), docs/DEVELOPING.md.
+HOW       Opus inline. Astra (Codex) second opinion: 15 points, checked against the code; the real ones are in the fixes.
+          ~/.claude/bin/ask-codex.ps1 now closes Codex's input ($null |): it used to hang when started from a background shell.
+OPEN      Codex usage limit can block Astra (it did 2026-12-04 night; reset next morning).

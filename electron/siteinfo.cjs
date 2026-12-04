@@ -2,8 +2,10 @@
  * Runs in the main process only; the page never touches the network. No site code is ever run.
  * Never talks to this computer or the local network: the address is checked before asking and again at the
  * moment of connecting (so a name can't switch to a local address in between), on every redirect.
- * PROMPTJAR_ALLOW_LOCAL_SITES=1 lifts that for the tests' fake sites only. */
+ * PROMPTJAR_ALLOW_LOCAL_SITES=1 lifts that for the tests' fake sites only (source runs; the installed app ignores it). */
 const dns = require('dns');
+const os = require('os');
+const { devEnv } = require('./devonly.cjs');
 const net = require('net');
 const http = require('http');
 const https = require('https');
@@ -46,15 +48,33 @@ function isPrivateAddress(ip) {
   if (g[0] === 0x2002) return v4Private(v4Of(g[1], g[2]));
   return false;
 }
-const localAllowed = () => process.env.PROMPTJAR_ALLOW_LOCAL_SITES === '1';
+/* this computer's own addresses (a public IPv6 address of this PC is still this PC), compared in one written form */
+const canon = ip => { const a = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, ''); return net.isIPv6(a) ? v6Groups(a).join(':') : a; };
+function isOwnAddress(ip) {
+  const c = canon(ip);
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (canon(i.address) === c) return true;
+  return false;
+}
+const blocked = ip => isPrivateAddress(ip) || isOwnAddress(ip);
+const localAllowed = () => devEnv('PROMPTJAR_ALLOW_LOCAL_SITES') === '1';
 const isLocalName = h => h === 'localhost' || h.endsWith('.localhost');
 
-async function hostIsPrivate(hostname, lookup) {
+/* the lookup gives up when the whole request's time is up (a stuck name server must not hold the form or the import) */
+function untilAborted(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((res, rej) => {
+    if (signal.aborted) { rej(signal.reason); return; }
+    const stop = () => rej(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    promise.then(v => { signal.removeEventListener('abort', stop); res(v); }, e => { signal.removeEventListener('abort', stop); rej(e); });
+  });
+}
+async function hostIsPrivate(hostname, lookup, signal) {
   const h = hostname.replace(/^\[|\]$/g, '');
   if (isLocalName(h)) return true;
-  if (net.isIP(h)) return isPrivateAddress(h);
-  const list = await lookup(h);
-  return !list.length || list.some(r => isPrivateAddress(r.address));
+  if (net.isIP(h)) return blocked(h);
+  const list = await untilAborted(lookup(h), signal);
+  return !list.length || list.some(r => blocked(r.address));
 }
 const dnsLookup = h => dns.promises.lookup(h, { all: true });
 
@@ -63,7 +83,7 @@ function guardedLookup(lookup) {
   return (hostname, options, cb) => {
     if (typeof options === 'function') { cb = options; options = {}; }
     lookup(hostname).then(list => {
-      if (!localAllowed() && (!list.length || list.some(r => isPrivateAddress(r.address)))) { const e = new Error('local address'); e.code = 'PJ_LOCAL'; cb(e); return; }
+      if (!localAllowed() && (!list.length || list.some(r => blocked(r.address)))) { const e = new Error('local address'); e.code = 'PJ_LOCAL'; cb(e); return; }
       if (!list.length) { const e = new Error('not found'); e.code = 'ENOTFOUND'; cb(e); return; }
       if (options && options.all) cb(null, list.map(r => ({ address: r.address, family: r.family })));
       else cb(null, list[0].address, list[0].family);
@@ -120,7 +140,8 @@ async function safeFetch(url, opts = {}) {
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, error: 'That link isn’t a web page.' };
       if (!localAllowed()) {
         let priv;
-        try { priv = await hostIsPrivate(u.hostname, lookup); } catch (e) { return { ok: false, error: 'Couldn’t find that site. Check the link, or type the title yourself.' }; }
+        try { priv = await hostIsPrivate(u.hostname, lookup, signal); }
+        catch (e) { if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) throw e; return { ok: false, error: 'Couldn’t find that site. Check the link, or type the title yourself.' }; }
         if (priv) return { ok: false, error: LOCAL_ERROR };
       }
       const r = opts.fetch ? await viaFetch(opts.fetch, current, { signal, headers, maxBytes }) : await requestOnce(current, { lookup, signal, headers, maxBytes });
@@ -239,4 +260,4 @@ async function fetchSiteInfo(link, opts = {}) {
   return { ok: true, info: { url: finalUrl, title: h.title || h.siteName || domain, description: h.description, imageUrl: h.image, iconUrls, empty: !h.title && !h.description } };
 }
 
-module.exports = { readHead, isPrivateAddress, safeFetch, fetchSiteInfo, decodeEntities, withDeadline };
+module.exports = { readHead, isPrivateAddress, isOwnAddress, safeFetch, fetchSiteInfo, decodeEntities, withDeadline };

@@ -2,6 +2,8 @@
  * preload.cjs, and every request is checked here. Shell pattern taken from ShotRef. */
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, clipboard, screen, nativeTheme } = require('electron');
 const theme = require('./theme.cjs');
+const { devEnv } = require('./devonly.cjs');
+const APP_PAGE = 'https://github.com/alistotleLB/promptjar';
 const quiet = require('./quiet.cjs'); /* test runs only: windows never come in front or take focus (see quiet.cjs) */
 const fs = require('fs');
 const path = require('path');
@@ -20,6 +22,7 @@ const ICON = path.join(__dirname, '..', 'build', 'icon.png');
 const DATA_DIR = process.env.PROMPTJAR_DATA_DIR || path.join(app.getPath('documents'), 'PromptJar');
 const DATA_FILE = path.join(DATA_DIR, 'library.json');
 const IMAGES_DIR = path.join(DATA_DIR, 'site-images');
+const MAX_BACKUP = 500 * 1024 * 1024; /* the biggest backup PromptJar writes, and reads back */
 
 /* pjimg://img/<name> shows a saved website picture to the page (read-only, valid names only) */
 protocol.registerSchemesAsPrivileged([{ scheme: 'pjimg', privileges: { standard: true, secure: true } }]);
@@ -32,7 +35,7 @@ let closeTimer = null;
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
 let settings = { autoUpdate: true, theme: 'system' };
 let hadSettings = false; /* false on a fresh install: no What's new then */
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ } }
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; if (s && s.tourSeen === true) settings.tourSeen = true; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ } }
 function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); } catch (e) { console.error('PromptJar: settings', e); } }
 
 function plainError(e) {
@@ -92,8 +95,19 @@ let whatsNewDue = false;
 function noteVersion() {
   const v = app.getVersion(), last = settings.lastVersion;
   whatsNewDue = hadSettings && (!last || changelog.compare(v, last) > 0);
+  tourDue = !hadSettings;
   if (last !== v) { settings.lastVersion = v; saveSettings(); }
 }
+/* the first-run tour: once on a fresh install (no settings file yet), never after an update. Help > Take the tour and
+ * About replay it. PROMPTJAR_TEST_NO_TOUR=1 keeps it out of test runs that aren't about it (source runs only). */
+let tourDue = false;
+ipcMain.handle('pj:tour-due', e => {
+  if (!win || e.sender !== win.webContents) return false;
+  const due = tourDue && !settings.tourSeen && devEnv('PROMPTJAR_TEST_NO_TOUR') !== '1';
+  tourDue = false;
+  if (due) { settings.tourSeen = true; saveSettings(); } /* shown once, even if PromptJar is closed half way */
+  return due;
+});
 function showWhatsNewOnce() {
   if (!whatsNewDue) return;
   whatsNewDue = false;
@@ -122,7 +136,7 @@ let loadFailed = false;
 ipcMain.handle('pj:load', async () => {
   try {
     const r = await store.loadLibrary(DATA_FILE); loadFailed = false;
-    tidyImages(r.library);
+    if (!r.notice) tidyImages(r.library); /* never set pictures aside for a library that was rescued or repaired */
     return { ...r, path: DATA_FILE };
   }
   catch (e) {
@@ -153,9 +167,13 @@ ipcMain.handle('pj:export', async (e, library) => {
     /* a backup is complete: it carries the website pictures too (library.json itself never does) */
     const names = new Set();
     for (const s of clean.sites) { if (s.icon) names.add(s.icon); if (s.image) names.add(s.image); }
-    const siteImages = await siteimages.exportImages(IMAGES_DIR, [...names]);
-    await store.writeAtomic(r.filePath, JSON.stringify({ ...clean, siteImages }, null, 2));
-    return { ok: true, name: path.basename(r.filePath) };
+    const { images, missing } = await siteimages.exportImages(IMAGES_DIR, [...names]);
+    let json = JSON.stringify({ ...clean, siteImages: images }, null, 2), noPictures = false;
+    /* a backup PromptJar couldn't restore is no backup: if the pictures make it too big, leave them out */
+    if (Buffer.byteLength(json) > MAX_BACKUP) { json = JSON.stringify(clean, null, 2); noPictures = true; }
+    if (Buffer.byteLength(json) > MAX_BACKUP) return { ok: false, error: 'Your library is too big for one backup file.' };
+    await store.writeAtomic(r.filePath, json);
+    return { ok: true, name: path.basename(r.filePath), missing: noPictures ? 0 : missing, noPictures };
   } catch (err) { console.error('PromptJar: export failed', err); return { ok: false, error: plainError(err) }; }
 });
 
@@ -164,7 +182,7 @@ ipcMain.handle('pj:import', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Restore from a backup', defaultPath: app.getPath('documents'), properties: ['openFile'], filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
     const stat = await fs.promises.stat(r.filePaths[0]);
-    if (stat.size > 500 * 1024 * 1024) return { ok: false, error: 'That file is too big to be a PromptJar backup.' };
+    if (stat.size > MAX_BACKUP) return { ok: false, error: 'That file is too big to be a PromptJar backup.' };
     let lib = null, raw = null;
     try { raw = JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8')); lib = store.normalizeLibrary(raw); } catch (err) { /* not JSON */ }
     if (!lib) return { ok: false, error: 'That file isn’t a PromptJar backup. Your prompts weren’t changed.' };
@@ -176,11 +194,13 @@ ipcMain.handle('pj:import', async () => {
 
 let pendingImages = null;
 ipcMain.handle('pj:restore-images', async (e, token) => {
-  if (!pendingImages || pendingImages.token !== token) return { ok: false, count: 0 };
+  if (!pendingImages || pendingImages.token !== token) return { ok: false, count: 0, failed: 0 };
   const map = pendingImages.map; pendingImages = null;
-  try { return { ok: true, count: await siteimages.importImages(IMAGES_DIR, map) }; }
-  catch (err) { console.error('PromptJar: restore pictures', err); return { ok: false, count: 0 }; }
+  try { const r = await siteimages.importImages(IMAGES_DIR, map); return { ok: !r.failed, ...r }; }
+  catch (err) { console.error('PromptJar: restore pictures', err); return { ok: false, count: 0, failed: Object.keys(map).length }; }
 });
+/* the restore was cancelled: let go of the backup's pictures */
+ipcMain.on('pj:restore-cancel', () => { pendingImages = null; });
 
 /* Gits: look up a pasted link (public repos only) and open a repo in the browser. Only github.com is ever opened. */
 ipcMain.handle('pj:repo-info', async (e, text) => {
@@ -232,11 +252,13 @@ function tidyImages(lib) {
 }
 
 ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
+ipcMain.on('pj:open-app-page', () => { shell.openExternal(APP_PAGE); }); /* About: PromptJar's GitHub page, a fixed address */
 ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
 ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; });
 /* the page heard the close request and is saving: don't force-close while it works */
 ipcMain.on('pj:flush-ack', () => { clearTimeout(closeTimer); closeTimer = null; });
 ipcMain.on('pj:version-sync', e => { e.returnValue = app.getVersion(); });
+ipcMain.on('pj:test-sync', e => { e.returnValue = quiet.on; }); /* the desktop tests' read-only window.__pj exists only in quiet test runs */
 /* right-click menu for a card or jar: the page sends plain labels and ids, main shows a native menu and answers with the id picked */
 function menuItems(list, depth) {
   if (!Array.isArray(list)) return [];
@@ -276,6 +298,7 @@ function buildMenu() {
       { id: 'check-updates', label: 'Check for updates…', click: () => updater.checkNow(true) },
       { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
       { id: 'whats-new', label: 'What’s new', click: () => showWhatsNew(false) },
+      { id: 'tour', label: 'Take the tour', click: () => send('pj:menu', 'tour') },
       { type: 'separator' },
       { id: 'about', label: 'About PromptJar', click: () => showAbout() },
     ] },
@@ -320,7 +343,7 @@ function createWindow() {
   });
   const wc = win.webContents;
   win.once('ready-to-show', () => { if (!quiet.on && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
-  wc.on('did-start-loading', () => { pageReady = false; dropDialogs(); });
+  wc.on('did-start-loading', () => { pageReady = false; dropDialogs(); pendingImages = null; });
   wc.on('did-finish-load', () => { pageReady = true; flushQueuedDialog(); showWhatsNewOnce(); });
   wc.on('render-process-gone', () => { pageReady = false; dropDialogs(); });
   wc.on('will-navigate', e => e.preventDefault());

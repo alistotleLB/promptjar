@@ -154,7 +154,7 @@ body.loading .app{visibility:hidden}
 .sort button[aria-pressed="true"]{background:var(--solid);color:var(--on-solid)}
 
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:20px}
-.card{position:relative;background:var(--surface);border:2.5px solid var(--card-line);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:10px;transition:transform .15s ease,box-shadow .15s ease}
+.card{position:relative;background:var(--surface);border:2.5px solid var(--card-line);border-radius:var(--r-lg);padding:20px;display:flex;flex-direction:column;gap:10px;transition:transform .15s ease,box-shadow .15s ease;content-visibility:auto;contain-intrinsic-size:auto 250px}
 .card:hover,.card:focus-within{transform:translateY(var(--card-lift-y));box-shadow:var(--card-lift);border-color:var(--card-line-hover)}
 .card-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .tag{font-size:13px;font-weight:700;padding:3px 12px;border-radius:var(--r-pill);background:var(--jar);color:var(--jar-ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -407,6 +407,21 @@ select{cursor:pointer}
 .about-lic li{display:flex;justify-content:space-between;gap:12px}
 .about-lic span{color:var(--muted)}
 .about-lic[hidden]{display:none}
+.about-by{margin:-6px 0 6px;font-size:14px;font-weight:700;text-align:center}
+
+/* first-run tour: the app stays in view; a ring (in the focus colour) marks one real control, everything else is dimmed by
+ * the ring's own shadow; the card sits next to it in the dialogs' style. The ring slides to the next control. */
+.overlay.tour{background:none;display:none;padding:0}
+.overlay.tour.open{display:block}
+.tour-ring{position:fixed;border:3px solid var(--focus);border-radius:var(--r-md);box-shadow:0 0 0 9999px var(--overlay);pointer-events:none;transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease}
+.modal.tour-card{position:fixed;width:min(340px,calc(100vw - 32px));padding:20px 22px;border-radius:var(--r-lg);transition:left .25s ease,top .25s ease}
+.tour-card .dlg-eyebrow{margin:0 0 6px}
+.tour-text{margin:0 0 18px;font-size:16px;line-height:1.5}
+.tour-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tour-actions .inline-link{font-size:14px;color:var(--muted)}
+.tour-nav{display:flex;gap:8px;margin-left:auto}
+.tour-nav .btn{padding-left:18px;padding-right:18px}
+.tour-nav .btn[hidden]{display:none}
 /* three choices (About, update ready, What's new before updating) sit on one row */
 .modal.dlg:has(.modal-actions .btn:nth-child(3)){width:min(560px,100%)}
 .dlg .modal-actions:has(.btn:nth-child(3)){flex-wrap:nowrap}

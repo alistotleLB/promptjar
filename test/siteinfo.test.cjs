@@ -1,7 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
-const { readHead, isPrivateAddress, safeFetch, fetchSiteInfo, withDeadline } = require('../electron/siteinfo.cjs');
+const { readHead, isPrivateAddress, isOwnAddress, safeFetch, fetchSiteInfo, withDeadline } = require('../electron/siteinfo.cjs');
 
 let server, base;
 const PAGES = {
@@ -143,4 +143,21 @@ test('review #4: a quoted charset is read; utf-16 in a meta tag is read as utf-8
 test('review #6: a stray % in a file link does not break the lookup', async () => {
   const r = await fetchSiteInfo(base + '/a%zz.pdf');
   assert.equal(r.ok, true); assert.equal(r.info.title, 'a%zz.pdf');
+});
+
+test('this computer’s own addresses are refused too (a public IPv6 address of this PC is still this PC)', () => {
+  const own = Object.values(require('os').networkInterfaces()).flat().map(i => i.address);
+  for (const ip of own) assert.equal(isOwnAddress(ip), true, ip);
+  assert.equal(isOwnAddress('8.8.8.8'), false);
+});
+
+test('a name server that never answers: the lookup still gives up on time', async () => {
+  const saved = process.env.PROMPTJAR_ALLOW_LOCAL_SITES; delete process.env.PROMPTJAR_ALLOW_LOCAL_SITES;
+  try {
+    const t = Date.now();
+    const r = await safeFetch('https://stuck.example/', { lookup: () => new Promise(() => {}), timeout: 300 });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /too long/);
+    assert.ok(Date.now() - t < 2000);
+  } finally { if (saved !== undefined) process.env.PROMPTJAR_ALLOW_LOCAL_SITES = saved; }
 });

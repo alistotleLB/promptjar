@@ -7,8 +7,10 @@ test('a bare domain gets https:// and a slash', () => {
   assert.equal(normalizeSiteUrl('  www.example.com/page  '), 'https://www.example.com/page');
 });
 
-test('tracking bits and #part are removed, the rest is kept as typed', () => {
-  assert.equal(normalizeSiteUrl('https://www.Ex.com/a/?utm_source=x&b=1#top'), 'https://www.ex.com/a/?b=1');
+test('tracking bits are removed, the rest (including the #part) is kept as typed', () => {
+  assert.equal(normalizeSiteUrl('https://www.Ex.com/a/?utm_source=x&b=1#top'), 'https://www.ex.com/a/?b=1#top');
+  assert.equal(normalizeSiteUrl('https://app.ex.com/#/project/42'), 'https://app.ex.com/#/project/42');
+  assert.equal(normalizeSiteUrl('https://ex.com/a#:~:text=hello'), 'https://ex.com/a');
   assert.equal(normalizeSiteUrl('https://ex.com/?fbclid=1&gclid=2&mc_eid=3'), 'https://ex.com/');
   assert.equal(normalizeSiteUrl('http://ex.com/x?q=cats'), 'http://ex.com/x?q=cats');
 });
@@ -31,4 +33,10 @@ test('duplicate key ignores www, case, trailing slash, http vs https, query orde
 test('domain is the host without www', () => {
   assert.equal(siteDomain('https://www.Example.com/x'), 'example.com');
   assert.equal(siteDomain('not a link'), '');
+});
+
+test('duplicate key: web-app pages (#/…) differ, jumps on a page (#top) do not; encoded queries stay apart', () => {
+  assert.notEqual(siteKey('https://app.ex.com/#/project/1'), siteKey('https://app.ex.com/#/project/2'));
+  assert.equal(siteKey('https://ex.com/a#top'), siteKey('https://ex.com/a'));
+  assert.notEqual(siteKey('https://ex.com/?x=a%26y%3Db'), siteKey('https://ex.com/?x=a&y=b'));
 });

@@ -105,7 +105,7 @@
       <div class="field" id="fName"><label for="eName">Name</label><input id="eName" maxlength="120" placeholder="YouTube script outline" aria-describedby="eNameErr"><span class="err" id="eNameErr">Give your prompt a name.</span></div>
       <div class="field"><label for="eDesc">Description <span class="optional">(optional)</span></label><textarea id="eDesc" class="short" maxlength="300" placeholder="What it’s for, or when you use it" aria-describedby="eDescHint"></textarea><span class="hint" id="eDescHint">Shown under the name when you open the prompt.</span></div>
       <div class="field"><label for="eJar">Jar</label><select id="eJar"></select></div>
-      <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="20000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><span class="err" id="eTextErr">Write the prompt text.</span></div>
+      <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="200000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><span class="err" id="eTextErr">Write the prompt text.</span></div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
@@ -276,6 +276,19 @@
     <p class="detail" id="dlgDetail"></p>
     <div class="dlg-body" id="dlgBody"></div>
     <div class="modal-actions" id="dlgActions"></div>
+  </div>
+</div>
+
+<!-- the first-run tour: a ring around one real control at a time, and a small card next to it (filled in by app.js) -->
+<div class="overlay tour" id="tourOverlay">
+  <div class="tour-ring" id="tourRing" aria-hidden="true"></div>
+  <div class="modal tour-card" id="tourCard" role="dialog" aria-modal="true" aria-labelledby="tourStep" aria-describedby="tourText">
+    <p class="dlg-eyebrow" id="tourStep"></p>
+    <p class="tour-text" id="tourText"></p>
+    <div class="tour-actions">
+      <button type="button" class="inline-link" id="tourSkip">Skip tour</button>
+      <span class="tour-nav"><button type="button" class="btn btn-ghost" id="tourBack">Back</button><button type="button" class="btn btn-ink" id="tourNext">Next</button></span>
+    </div>
   </div>
 </div>
 

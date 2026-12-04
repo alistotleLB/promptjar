@@ -77,6 +77,10 @@ function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 250);
 }
+/* background work (the bookmark fill-in) saves at most every 5 s; a real edit still saves at once, and closing saves */
+function persistLater() {
+  if (!saveTimer) saveTimer = setTimeout(saveNow, 5000);
+}
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
   clearTimeout(retryTimer); retryTimer = null;
@@ -102,9 +106,12 @@ api.onFlush(async mode => {
   if (mode !== 'close' || flushing) return;
   flushing = true;
   try {
+    /* a form with typing in it: closing the window must not throw that away (same question as Escape or the X) */
+    if (formIsDirty()) { api.closeCancel(); tryClose(); toast('Save or discard what you typed, then close PromptJar.'); return; }
     if (saveFailed && !readOnly) { saveNow(); await saving; } /* one more try before giving up */
-    if (saveFailed && !readOnly) {
-      const close = await ask('Your latest changes aren’t saved', 'PromptJar couldn’t save them (' + lastError + '). If you close now, they’re lost. Keep PromptJar open to try again, or use Back up to save a copy somewhere else.', 'Close anyway', true, 'Keep PromptJar open');
+    if (saveFailed) {
+      const why = readOnly ? 'your prompts file couldn’t be opened' : lastError;
+      const close = await ask('Your latest changes aren’t saved', 'PromptJar couldn’t save them (' + why + '). If you close now, they’re lost. Keep PromptJar open to try again, or use Back up to save a copy somewhere else.', 'Close anyway', true, 'Keep PromptJar open');
       if (!close) { api.closeCancel(); return; }
     }
     api.closeOk();
@@ -147,13 +154,14 @@ const promptHit = (p, q) => (p.title + ' ' + (p.description || '') + ' ' + p.tex
 const repoHit = (r, q) => [r.title, r.description, r.note, r.owner + '/' + r.repo, r.language, rjar(r.jarId).name].join(' ').toLowerCase().includes(q);
 const siteHit = (s, q) => [s.title, s.description, s.note, s.url, sjar(s.jarId).name].join(' ').toLowerCase().includes(q);
 
+const PREVIEW = 600; /* characters a card shows at most (it clamps to a few lines anyway) */
 function promptCard(p) {
   const jj = jar(p.jarId), hasBlanks = blanksOf(p.text).length > 0;
   return `<article class="card">
       <div class="card-top"><span class="tag c-${jj.color}">${esc(jj.name)}</span>
         <button class="star" data-star="${esc(p.id)}" aria-pressed="${p.fav}" aria-label="Favorite: ${esc(p.title)}" title="${p.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', p.fav)}</button></div>
       <h3><button class="card-open" data-open="${esc(p.id)}">${esc(p.title)}</button></h3>
-      <p class="preview">${withBlanks(p.text)}</p>
+      <p class="preview">${withBlanks(p.text.length > PREVIEW ? p.text.slice(0, PREVIEW) : p.text)}</p>
       ${hasBlanks ? `<button class="btn btn-fill" data-fill="${esc(p.id)}">${svg('edit')}Fill in and copy</button>` : `<button class="btn btn-ink" data-copy="${esc(p.id)}">Copy prompt</button>`}
     </article>`;
 }
@@ -314,7 +322,9 @@ function markUsed(p) { p.lastUsed = Date.now(); persist(); }
 
 /* ---------- dialogs ---------- */
 let lastFocus = null;
+const READ_ONLY_FORMS = ['#editOverlay', '#jarOverlay', '#gitEditOverlay', '#siteEditOverlay', '#importOverlay'];
 function openOverlay(id, focusSel) {
+  if (readOnly && READ_ONLY_FORMS.includes(id)) { toast('PromptJar couldn’t open your prompts file, so it can’t save changes. Close PromptJar and open it again in a minute.', true); return; }
   const already = document.querySelector('.overlay.open');
   if (already && already.id === 'dlgOverlay' && id !== '#dlgOverlay' && dlg) { dlgPending = dlg; dlg = null; } /* shown again when this closes */
   if (already) already.classList.remove('open'); else lastFocus = document.activeElement;
@@ -336,6 +346,11 @@ EDIT_FORMS.forEach(id => {
   const acts = $(id).querySelector('.modal').lastElementChild; /* in the bottom button row, so it is always in view */
   acts.insertBefore(z, acts.firstChild);
 });
+/* an edit form is open and holds typing that isn't saved */
+function formIsDirty() {
+  const open = document.querySelector('.overlay.open');
+  return !!(open && formSnap && EDIT_FORMS.includes('#' + open.id) && snapForm(open) !== formSnap);
+}
 /* close the open dialog, but ask first if an edit form holds unsaved typing */
 function tryClose() {
   const open = document.querySelector('.overlay.open');
@@ -455,12 +470,15 @@ function renderDlg(spec) {
     aboutAuto = spec.autoUpdate !== false;
     facts.append(libRow, priv, upd);
     const center = mk('div', 'about-head'); center.append(mark, mk('span', 'about-ver', 'Version ' + (spec.version || '')), mk('p', 'about-tag', 'A playful library for your AI prompts, GitHub repos and websites, kept in colored jars.'));
+    const by = mk('p', 'about-by', 'Created by Ali Chehade Farhat');
     const foot = mk('div', 'about-foot');
+    const gh = mk('button', 'inline-link', 'GitHub page'); gh.type = 'button'; gh.dataset.dlgGithub = '';
+    const tour = mk('button', 'inline-link', 'Take the tour'); tour.type = 'button'; tour.dataset.dlgTour = '';
     const lic = mk('button', 'inline-link', 'Licences'); lic.type = 'button'; lic.dataset.dlgLic = ''; lic.setAttribute('aria-expanded', 'false'); lic.setAttribute('aria-controls', 'aboutLic');
-    foot.append(mk('span', '', '© 2026 Ali Chehade Farhat'), lic);
+    foot.append(gh, tour, lic);
     const list = mk('ul', 'about-lic'); list.id = 'aboutLic'; list.hidden = true;
     LICENCES.forEach(([name, what]) => { const li = mk('li'); li.append(mk('b', '', name), mk('span', '', what)); list.append(li); });
-    body.append(center, facts, foot, list);
+    body.append(center, facts, by, foot, list);
   }
   if (kind === 'update') {
     const v = mk('div', 'dlg-versions'); v.setAttribute('aria-label', 'From version ' + (spec.current || '') + ' to ' + (spec.version || ''));
@@ -611,7 +629,7 @@ $('#jDelYes').addEventListener('click', () => {
 async function backup() {
   if (saveTimer) saveNow();
   const r = await api.exportBackup(JSON.parse(JSON.stringify(lib)));
-  if (r.ok) toast('Backed up to ' + r.name);
+  if (r.ok) toast('Backed up to ' + r.name + (r.noPictures ? ', without website pictures (too big for one file)' : r.missing ? `. ${plural(r.missing, 'website picture')} couldn’t be included` : ''), !!(r.noPictures || r.missing));
   else if (!r.canceled) toast('Couldn’t back up. ' + (r.error || ''), true);
 }
 async function restore() {
@@ -620,8 +638,11 @@ async function restore() {
   if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK', false, false); return; }
   const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
   const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.`, 'Replace library', true);
-  if (!yes) return;
+  if (!yes) { api.restoreCancel(); return; }
   if (saveTimer) saveNow();
+  await saving;
+  /* the copy kept first is the file on disk: if the latest changes never reached it, restoring would lose them */
+  if (saveFailed) { api.restoreCancel(); await ask('Nothing was replaced', 'Your latest changes aren’t saved yet (' + lastError + '), so a restore would lose them. Use Back up to keep them somewhere else, or try again once PromptJar says “Saved on this computer”.', 'OK', false, false); return; }
   fillHold = true; /* the fill-in must not write into the library being replaced */
   try { await restoreNow(r); } finally { fillHold = false; runFillQueue(); }
 }
@@ -629,11 +650,13 @@ async function restoreNow(r) {
   const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
   await saving;
   const kept = await api.keepCopy();
-  if (!kept.ok) { await ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); return; }
-  if (r.imagesToken) await api.restoreImages(r.imagesToken); /* only adds pictures, never deletes */
+  if (!kept.ok) { api.restoreCancel(); await ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); return; }
+  const pics = r.imagesToken ? await api.restoreImages(r.imagesToken) : { failed: 0 }; /* only adds pictures, never deletes */
   lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
   render(); await saveNow();
-  toast(`Restored ${count(lib)}. Your old library is in ${kept.name}`);
+  if (saveFailed) return; /* "Couldn't save" is already on screen, and PromptJar keeps trying */
+  const lost = pics && pics.failed ? `. ${plural(pics.failed, 'website picture')} couldn’t be put back` : '';
+  toast(`Restored ${count(lib)}. Your old library is in ${kept.name}${lost}`, !!lost);
 }
 
 /* ---------- gits ---------- */
@@ -986,6 +1009,13 @@ $('#iGo').addEventListener('click', () => {
   runFillQueue();
 });
 
+/* one website's details changed in the background: redraw its card only (the whole view if a search is on, or the
+ * card holds the keyboard focus) */
+function redrawSite(s) {
+  const btn = document.querySelector(`[data-sopen="${CSS.escape(s.id)}"]`), card = btn && btn.closest('.card');
+  if ($('#q').value.trim() || (card && card.contains(document.activeElement))) { render(); return; }
+  if (card) card.outerHTML = siteCard(s);
+}
 /* background fill-in: one site at a time, about a second apart. Sites waiting carry needsInfo, so it resumes after a restart. */
 let fillRunning = false, fillPaused = false, fillHold = false, fillDone = 0;
 const fillWaiting = () => lib.sites.filter(s => s.needsInfo);
@@ -1014,11 +1044,11 @@ async function runFillQueue() {
           if (!s.icon) s.icon = i.icon || '';
           if (!s.image) s.image = i.image || '';
         }
-        s.needsInfo = false; fillDone++; persist(); render();
+        s.needsInfo = false; fillDone++; persistLater(); redrawSite(s);
       }
       await new Promise(r => setTimeout(r, 1000));
     }
-  } finally { fillRunning = false; updateFillStatus(); }
+  } finally { fillRunning = false; updateFillStatus(); if (saveTimer) persist(); /* the fill-in stopped or finished: save now, not in 5 s */ }
 }
 $('#fillPause').addEventListener('click', () => { fillPaused = !fillPaused; updateFillStatus(); if (!fillPaused) runFillQueue(); });
 
@@ -1124,6 +1154,8 @@ document.addEventListener('click', e => {
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
   if (t.closest('[data-dlg-answer]')) { const c = t.closest('[data-dlg-answer]').dataset.dlgAnswer; answerDlg(c); closeOverlays(); return; }
   if (t.closest('[data-dlg-folder]')) { api.showDataFolder(); return; }
+  if (t.closest('[data-dlg-github]')) { api.openAppPage(); return; }
+  if (t.closest('[data-dlg-tour]')) { closeOverlays(); startTour(); return; }
   if (t.closest('[data-dlg-lic]')) { const b = t.closest('[data-dlg-lic]'), l = $('#aboutLic'); l.hidden = !l.hidden; b.setAttribute('aria-expanded', String(!l.hidden)); if (!l.hidden) l.scrollIntoView({ block: 'nearest' }); return; }
 });
 let downOn = null;
@@ -1134,7 +1166,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') renderMain();
   if (t.dataset && t.dataset.blank !== undefined) updatePreview();
   if (t.id === 'eName') { $('#fName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
-  if (t.id === 'eText') { $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
+  if (t.id === 'eText') { $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); if (t.value.length >= t.maxLength) toast('That’s as long as a prompt can be (' + t.maxLength.toLocaleString('en') + ' characters). Anything after that was left out.', true); }
   if (t.id === 'jName') { $('#fJarName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
   if (t.id === 'gUrl') { $('#fgUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); clearTimeout(gTimer); gTimer = setTimeout(lookup, 400); }
   if (t.id === 'gTitle') { $('#fgTitle').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
@@ -1193,7 +1225,60 @@ api.onMenu(cmd => {
   else if (cmd === 'import-bookmarks') { setSection('sites'); openImport(); }
   else if (cmd === 'backup') backup();
   else if (cmd === 'restore') restore();
+  else if (cmd === 'tour') { if (!document.querySelector('.overlay.open')) startTour(); }
 });
+
+/* ---------- first-run tour: one real control at a time, one sentence each ---------- */
+const TOUR = [
+  { at: '.section-switch', text: 'Switch between your prompts, GitHub projects (gits) and websites here.' },
+  { at: '#jars', text: 'Jars are your folders: click one to see what’s inside, or make a new one at the bottom.' },
+  { at: '#addBtn', text: 'Add a prompt, a git or a website with this button, or press Ctrl+N.' },
+  { at: '.search', text: 'Search finds anything you saved, in every section. Press Ctrl+K to jump here.' },
+  { at: '#grid .card .btn', text: 'Copy a prompt from its card. Words in {curly brackets} are blanks you fill in before it’s copied.' },
+];
+let tourSteps = [], tourAt = 0;
+function startTour() {
+  if (readOnly) return;
+  /* the tour shows the prompts side as it is with nothing searched */
+  if (section !== 'prompts') setSection('prompts');
+  if ($('#q').value) { $('#q').value = ''; renderMain(); }
+  tourSteps = TOUR.filter(s => document.querySelector(s.at)); /* a step whose control isn't there (no prompts yet) is left out */
+  if (!tourSteps.length) return;
+  tourAt = 0;
+  openOverlay('#tourOverlay', '#tourNext');
+  placeTour();
+}
+function placeTour() {
+  const step = tourSteps[tourAt], el = document.querySelector(step.at);
+  if (!el || !$('#tourOverlay').classList.contains('open')) return;
+  el.scrollIntoView({ block: 'nearest' });
+  $('#tourStep').textContent = 'Quick tour · ' + (tourAt + 1) + ' of ' + tourSteps.length;
+  $('#tourText').textContent = step.text;
+  $('#tourBack').hidden = tourAt === 0;
+  const last = tourAt === tourSteps.length - 1;
+  $('#tourNext').textContent = last ? 'Let’s go' : 'Next';
+  $('#tourNext').className = 'btn ' + (last ? 'btn-orange' : 'btn-ink');
+  $('#tourSkip').hidden = last;
+  /* the ring hugs the control; the card goes beside it (right of the sidebar, else below, else above), always on screen */
+  const r = el.getBoundingClientRect(), pad = 6, gap = 16, m = 16, vw = innerWidth, vh = innerHeight;
+  const ring = $('#tourRing').style;
+  ring.left = (r.left - pad) + 'px'; ring.top = (r.top - pad) + 'px'; ring.width = (r.width + pad * 2) + 'px'; ring.height = (r.height + pad * 2) + 'px';
+  const card = $('#tourCard'), cw = card.offsetWidth, ch = card.offsetHeight;
+  let x, y;
+  if (r.right + pad + gap + cw <= vw - m) { x = r.right + pad + gap; y = r.top; }
+  else if (r.bottom + pad + gap + ch <= vh - m) { x = r.left; y = r.bottom + pad + gap; }
+  else { x = r.left; y = r.top - pad - gap - ch; }
+  card.style.left = Math.max(m, Math.min(x, vw - cw - m)) + 'px';
+  card.style.top = Math.max(m, Math.min(y, vh - ch - m)) + 'px';
+}
+function tourGo(d) {
+  if (tourAt + d >= tourSteps.length) { closeOverlays(); return; }
+  tourAt = Math.max(0, tourAt + d); placeTour(); $('#tourNext').focus();
+}
+$('#tourNext').addEventListener('click', () => tourGo(1));
+$('#tourBack').addEventListener('click', () => tourGo(-1));
+$('#tourSkip').addEventListener('click', () => closeOverlays());
+window.addEventListener('resize', () => { if ($('#tourOverlay').classList.contains('open')) placeTour(); });
 
 /* ---------- right-click menus on cards and jars ---------- */
 function moveTo(item, jars, word) {
@@ -1269,6 +1354,7 @@ document.addEventListener('contextmenu', async e => {
   render();
   document.body.classList.remove('loading');
   runFillQueue(); /* finish a bookmark import that was still filling in when PromptJar closed */
-  window.__pj = { get lib() { return lib; } }; /* read-only view for the desktop tests */
+  if (!readOnly && await api.tourDue()) startTour(); /* a fresh install: show the way around once */
+  if (api.testRun) window.__pj = { get lib() { return lib; } }; /* read-only view for the desktop tests (quiet test runs only) */
 })();
 })();

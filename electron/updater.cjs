@@ -1,6 +1,6 @@
 /* PromptJar updates, adapted from ShotRef's updater. Checks the GitHub releases of alistotleLB/promptjar
- * (package.json "build.publish"). While that repo is private, installed copies can't see it: the automatic check then
- * fails silently, and "Check for updates…" says there's no published update yet.
+ * (package.json "build.publish", a public repo). If no release can be found, "Check for updates…" says there's no
+ * published update yet; the automatic check stays silent.
  * Flow: check (on start, and Help > Check for updates / About) -> the update downloads in the background (progress in
  * About, the taskbar, and a window when asked by hand) -> "Restart to update" / "See what's new" / Later (Later installs
  * it the next time PromptJar closes). The portable .exe can't replace itself, so it only offers the download page.

@@ -32,7 +32,7 @@ let n = 0;
 async function launch(dataDir, env, profile) {
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
   await ghReady;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + (profile || path.join(tmp, 'profile' + (++n)))], cwd: ROOT, env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + (profile || path.join(tmp, 'profile' + (++n)))], cwd: ROOT, env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
   apps.push(app);
   const page = await app.firstWindow();
   const errors = [];
@@ -232,12 +232,67 @@ t('a prompts file that can not be read is left alone and nothing is written over
   const a = await launch(dataDir);
   assert.ok(await a.page.locator('#notice').isVisible());
   assert.match(await a.page.textContent('#noticeText'), /prompts are safe/);
+  /* no form opens that would only pretend to save: it says why instead */
   await pick(a.page, 'prompt');
-  await a.page.fill('#eName', 'X'); await a.page.fill('#eText', 'Y');
-  await a.page.click('#eSave');
+  assert.equal(await a.page.locator('#editOverlay.open').count(), 0);
+  await a.page.waitForSelector('#toast.show');
+  assert.match(await a.page.textContent('#toastText'), /can’t save changes/);
   await sleep(600);
   assert.ok(fs.statSync(path.join(dataDir, 'library.json')).isDirectory());
-  assert.match(await a.page.textContent('#saved'), /Not saved/);
+  kill(a.app);
+});
+
+t('closing the window with a half-typed prompt keeps the window and asks first', async () => {
+  const a = await launch();
+  await pick(a.page, 'prompt');
+  await a.page.fill('#eName', 'Half typed');
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await a.page.waitForSelector('#editOverlay .discard-zone:not([hidden])');
+  await sleep(2500); /* longer than main's 2 s fallback: the window must still be open */
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  assert.equal(await a.page.inputValue('#eName'), 'Half typed');
+  /* nothing typed: closing works as before */
+  await a.page.click('#editOverlay [data-discard]');
+  const gone = new Promise(r => a.app.process().once('exit', () => r(true)));
+  await closeNormally(a.app);
+  assert.equal(await Promise.race([gone, sleep(50).then(() => false)]), true, 'the app closed');
+});
+
+t('a prompt longer than 20,000 characters is saved whole', async () => {
+  const a = await launch();
+  await pick(a.page, 'prompt');
+  await a.page.fill('#eName', 'Very long');
+  await a.page.fill('#eText', 'word '.repeat(10000));
+  await a.page.click('#eSave');
+  await waitSaved(a.file, l => l.prompts.some(p => p.title === 'Very long' && p.text.length === 50000));
+  kill(a.app);
+});
+
+t('a missing prompts file with a .bak next to it opens the .bak and says so', async () => {
+  const dataDir = path.join(tmp, 'missing');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const store = require('../electron/store.cjs');
+  const lib = store.defaultLibrary(); lib.prompts[0].title = 'Rescued prompt';
+  fs.writeFileSync(path.join(dataDir, 'library.json.bak'), JSON.stringify(lib));
+  const a = await launch(dataDir);
+  assert.ok(await a.page.locator('#notice').isVisible());
+  assert.match(await a.page.textContent('#noticeText'), /missing/);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts[0].title), 'Rescued prompt');
+  kill(a.app);
+});
+
+t('restore is refused while the latest changes are not saved', async () => {
+  const a = await launch();
+  const good = path.join(a.dataDir, 'good.json');
+  fs.writeFileSync(good, JSON.stringify(readLib(a.file)));
+  await a.app.evaluate(({ dialog }, o) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [o] }); }, good);
+  fs.rmSync(a.file); fs.mkdirSync(a.file); /* from now on every save fails */
+  await a.page.click('[data-star="starter-2"]');
+  await a.page.waitForFunction(() => /Not saved/.test(document.querySelector('#saved').textContent), null, { timeout: 8000 });
+  await a.page.click('#restoreBtn');
+  await a.page.click('#askYes');
+  await a.page.waitForFunction(() => /Nothing was replaced/.test(document.querySelector('#askTitle').textContent), null, { timeout: 8000 });
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.id === 'starter-2').fav), true, 'the unsaved change is still there');
   kill(a.app);
 });
 
@@ -791,7 +846,12 @@ t('About is a PromptJar window: version, library, update line, licences, and it 
   assert.match(txt, new RegExp('Version ' + ver.replace(/\./g, '\\.')));
   assert.equal(await a.page.textContent('.about-path'), a.file);
   assert.match(txt, /Private by design/);
-  assert.match(txt, /© 2026 Ali Chehade Farhat/);
+  assert.match(txt, /Created by Ali Chehade Farhat/);
+  /* the GitHub page link opens PromptJar's own page in the browser */
+  await a.app.evaluate(({ shell }) => { global.__opened = []; shell.openExternal = async u => { global.__opened.push(u); }; });
+  await a.page.click('[data-dlg-github]');
+  await sleep(200);
+  assert.deepEqual(await a.app.evaluate(() => global.__opened), ['https://github.com/alistotleLB/promptjar']);
   assert.equal(await a.page.textContent('.about-upd-text'), 'Updates work in the installed app.');
   assert.deepEqual(await a.page.$$eval('#dlgActions .btn', b => b.map(x => x.textContent)), ['What’s new', 'Check for updates', 'Done']);
   assert.ok(await a.page.$eval('#aboutLic', e => e.hidden));
@@ -1008,6 +1068,65 @@ t('test runs stay quiet: the window is shown but see-through, unfocusable and ne
   kill(a.app);
 });
 
+/* ---------- first-run tour ---------- */
+const tourText = page => page.textContent('#tourCard');
+t('tour: a fresh install shows it once; Next walks five real controls; Let’s go ends it; never again on the next start', async () => {
+  const profile = path.join(tmp, 'tour-fresh');
+  const a = await launch(null, { PROMPTJAR_TEST_NO_TOUR: '' }, profile);
+  await a.page.waitForSelector('#tourOverlay.open');
+  assert.match(await tourText(a.page), /1 of 5.*prompts, GitHub projects \(gits\) and websites/s);
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'tourNext');
+  assert.ok(await a.page.locator('#tourBack').isHidden());
+  /* the ring sits on the control the step names */
+  const hugs = sel => a.page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(), g = document.querySelector('#tourRing').getBoundingClientRect(); return g.left <= r.left && g.top <= r.top && g.right >= r.right && g.bottom >= r.bottom; }, sel);
+  assert.ok(await hugs('.section-switch'));
+  for (const [n, sel] of [[2, '#jars'], [3, '#addBtn'], [4, '.search'], [5, '#grid .card .btn']]) {
+    await a.page.click('#tourNext');
+    assert.match(await tourText(a.page), new RegExp(n + ' of 5'));
+    await sleep(300); /* the ring slides */
+    assert.ok(await hugs(sel), sel);
+  }
+  await a.page.click('#tourBack');
+  assert.match(await tourText(a.page), /4 of 5/);
+  await a.page.click('#tourNext');
+  assert.equal(await a.page.textContent('#tourNext'), 'Let’s go');
+  assert.ok(await a.page.locator('#tourSkip').isHidden());
+  await a.page.click('#tourNext');
+  await a.page.waitForSelector('#tourOverlay:not(.open)', { state: 'attached' });
+  assert.deepEqual(a.errors, []);
+  await closeNormally(a.app);
+  const b = await launch(a.dataDir, { PROMPTJAR_TEST_NO_TOUR: '' }, profile);
+  await sleep(800);
+  assert.equal(await b.page.locator('#tourOverlay.open').count(), 0, 'shown once only');
+  kill(b.app);
+});
+
+t('tour: Escape or Skip closes it at once; Help > Take the tour and About replay it; never after an update', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_NO_TOUR: '' });
+  await a.page.waitForSelector('#tourOverlay.open');
+  await a.page.keyboard.press('Escape');
+  await a.page.waitForSelector('#tourOverlay:not(.open)', { state: 'attached' });
+  await a.page.click('[data-section="gits"]');
+  await menuClick(a, 'tour');
+  await a.page.waitForSelector('#tourOverlay.open');
+  assert.equal(await a.page.getAttribute('[data-section="prompts"]', 'aria-pressed'), 'true', 'the tour shows the prompts side');
+  await a.page.click('#tourSkip');
+  await a.page.waitForSelector('#tourOverlay:not(.open)', { state: 'attached' });
+  await menuClick(a, 'about');
+  await a.page.waitForSelector('#dlgOverlay.open');
+  await a.page.click('[data-dlg-tour]');
+  await a.page.waitForSelector('#tourOverlay.open');
+  assert.equal(await a.page.locator('#dlgOverlay.open').count(), 0);
+  kill(a.app);
+  /* an existing user (settings file from 0.4.0) updating: no tour */
+  const profile = path.join(tmp, 'tour-update'); fs.mkdirSync(profile, { recursive: true });
+  fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify({ lastVersion: '0.4.0' }));
+  const b = await launch(null, { PROMPTJAR_TEST_NO_TOUR: '' }, profile);
+  await sleep(1500);
+  assert.equal(await b.page.locator('#tourOverlay.open').count(), 0, 'no tour after an update');
+  kill(b.app);
+});
+
 /* optional filter: `npm run test:desktop -- gits backup` runs only tests whose name contains any of the words (case-insensitive) */
 const words = process.argv.slice(2).map(w => w.toLowerCase());
 const picked = words.length ? tests.filter(x => words.some(w => x.name.toLowerCase().includes(w))) : tests;
@@ -1018,7 +1137,7 @@ if (!picked.length) { console.log('No test name contains: ' + words.join(', '));
   for (const x of picked) {
     const t0 = Date.now();
     try { await x.fn(); console.log('ok   ' + x.name + ' (' + (Date.now() - t0) + ' ms)'); }
-    catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(e && e.message || e).split('\n').slice(0, 14).join('\n     ')); }
+    catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(process.env.PJ_STACK && e && e.stack || e && e.message || e).split('\n').slice(0, 14).join('\n     ')); }
   }
   console.log(`\n${picked.length - failed}/${picked.length} passed` + (picked.length < tests.length ? ` (filtered: ${picked.length} of ${tests.length})` : ''));
   gh.close(); site.close();

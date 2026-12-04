@@ -89,28 +89,30 @@ async function cleanup(dir, used) {
   }
 }
 
-/* for backups: { name: base64 } of the pictures the library uses */
+/* for backups: { images: { name: base64 } of the pictures the library uses, missing: how many couldn't be read } */
 async function exportImages(dir, names) {
-  const out = {};
+  const images = {};
+  let missing = 0;
   for (const n of names) {
     const p = locate(dir, n);
-    if (p) { try { out[n] = (await fs.promises.readFile(p)).toString('base64'); } catch (e) { /* skip */ } }
+    try { if (!p) throw new Error('gone'); images[n] = (await fs.promises.readFile(p)).toString('base64'); } catch (e) { missing++; }
   }
-  return out;
+  return { images, missing };
 }
 
-/* after a restore: write back pictures that aren't here. Never deletes or replaces anything. */
+/* after a restore: write back pictures that aren't here. Never deletes or replaces anything.
+ * -> { count: pictures written, failed: pictures that couldn't be written } */
 async function importImages(dir, map) {
-  if (!map || typeof map !== 'object') return 0;
-  let n = 0;
+  if (!map || typeof map !== 'object') return { count: 0, failed: 0 };
+  let count = 0, failed = 0;
   await fs.promises.mkdir(dir, { recursive: true });
   for (const [name, b64] of Object.entries(map)) {
     if (!IMAGE_NAME.test(name) || typeof b64 !== 'string' || locate(dir, name)) continue;
     const buf = Buffer.from(b64, 'base64');
     if (!buf.length || buf.length > 5 * 1024 * 1024) continue;
-    await fs.promises.writeFile(path.join(dir, name), buf); n++;
+    try { await fs.promises.writeFile(path.join(dir, name), buf); count++; } catch (e) { failed++; }
   }
-  return n;
+  return { count, failed };
 }
 
 module.exports = { saveImage, saveFirstIcon, cleanup, exportImages, importImages, locate };

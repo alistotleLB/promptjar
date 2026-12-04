@@ -38,7 +38,7 @@ const SITES = [
 
 async function launch(size = [1280, 800]) {
   const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile')], cwd: ROOT,
-    env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_DATA_DIR: DATA, PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none') } });
+    env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: DATA, PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none') } });
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
