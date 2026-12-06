@@ -36,7 +36,7 @@
 4. Click **Next** through the installer and finish with **Open PromptJar**. Next time, start it from the Start menu or the desktop icon.
 
 <p align="center">
-  <img src="docs/img/01-prompt-library.png" alt="PromptJar: a grid of prompt cards sorted into colored jars, with Fill in and copy buttons">
+  <img src="docs/img/01-prompt-library.png" alt="PromptJar: a grid of prompt cards sorted into colored jars, each with a copy button and a More menu">
 </p>
 
 ## Why PromptJar
@@ -56,6 +56,7 @@ It was made by a TV producer who writes prompts all day and was tired of hunting
 - **Save GitHub repos in seconds.** Paste a repo link and the name, description, stars, language and last update appear. Open it, copy the link, or copy the `git clone` command.
 - **Save websites with a picture.** Paste any link and get the title, description, site icon and preview picture. Add your own note.
 - **Bring in your bookmarks.** Import folders from Chrome or Edge. They become jars, and the details fill in quietly in the background.
+- **See it all at a glance.** Click a card and the whole prompt opens in a side panel next to your library. Prefer rows? Switch to the compact list.
 - **Search everything at once.** One search box looks through prompts, repos and websites together. Press Enter to open the first result.
 - **Add anything from one button.** Press `Ctrl+N` for a prompt, git or website. Copied a link? PromptJar offers to save it straight away.
 - **Light or dark.** Pick a theme, or let PromptJar follow Windows.

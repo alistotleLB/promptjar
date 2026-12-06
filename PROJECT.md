@@ -16,7 +16,7 @@ Code:    main = v0.4.1 (audit-fixes fast-forwarded into main). README: orange Do
 Tests:   npm test 82/82, test:desktop 55/55 (2026-12-06, after the redesign). No test Electron left running.
 Feed:    releases/latest/download/latest.yml says 0.4.1, sha512 matches the installer; both download links answer 200.
          Not checked: an installed 0.4.0 actually offering 0.4.1 (Ali's C10).
-Redesign 0.5.0 (2026-12-06, committed on branch redesign, not merged/released): whole window restyled to Ali's reference screenshot (dark): smiling-jar logo, side panel
+Redesign 0.5.0 (2026-12-06, merged into main, not released): whole window restyled to Ali's reference screenshot (dark): smiling-jar logo, side panel
          instead of the view dialogs, cards with icon tile + jar name + copy/More row, list layout, Data menu, no title bar.
 Broken:  nothing known.
 Not yet tried by Ali: C5, C6, C7, C8, C9 (shipped without C9), C10.
@@ -194,7 +194,7 @@ Storage: build output in release/ (git-ignored).
 - npm start fails in Ali's PowerShell (scripts disabled). / rule: tell Ali to run npm.cmd start.
 
 ## Handoff                   (replaced each session)
-STATE     Branch redesign, committed on Ali's "Yes, commit" (2026-12-06). Version 0.5.0 + CHANGELOG entry. Not merged, not released.
+STATE     main = 0.5.0 redesign (branch redesign fast-forwarded on Ali's "Yes, merge", 2026-12-06). Not pushed, not released.
 CHANGED   src/index.html (sidebar, header, side panel), src/styles.css (rewritten top half, new tokens), src/app.js (cards, panel, Data
           menu, layout, card More menu = right-click menu), electron/main.cjs + theme.cjs (no title bar, overlay colours, pj:about),
           preload.cjs (showAbout), tests (theme colours, Data menu clicks, +2 desktop checks), test/visual.cjs (screens 09-15).

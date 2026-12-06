@@ -1,14 +1,18 @@
-/* Draws build/icon.png (512 px) from the jar logo. Run: npm run icon */
+/* Draws build/icon.png (512 px) from the smiling-jar logo in src/index.html, on a dark tile. Run: npm run icon */
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 30 30">
-<rect x="0.5" y="0.5" width="29" height="29" rx="7" fill="#FFF6EE"/>
-<rect x="8" y="4" width="14" height="4.2" rx="1.8" fill="#1F2230"/>
-<path d="M6 11a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12.5a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 6 23.5z" fill="#F2683C" stroke="#1F2230" stroke-width="1.4"/>
-<rect x="10" y="14" width="10" height="2.8" rx="1.4" fill="#FFF6EE"/>
-<rect x="10" y="19.5" width="6.5" height="2.8" rx="1.4" fill="#FFF6EE"/>
+// Same shapes as the .logo svg in src/index.html; colours = dark theme --orange, --lid, --face, tile = dark --bg.
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 48 48">
+<rect x="1" y="1" width="46" height="46" rx="11" fill="#16171D"/>
+<g transform="translate(24 24.6) scale(.86) translate(-27.4 -23.6)">
+<path d="M38.5 9.5l3-4M41 13.5l5-1M35 6.5l.5-4.5" fill="none" stroke="#FF7A1A" stroke-width="2.6" stroke-linecap="round"/>
+<rect x="11" y="9" width="24" height="7" rx="3" fill="#FFB877"/>
+<path d="M8 22a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v12a11 11 0 0 1-11 11h-8A11 11 0 0 1 8 34z" fill="#FF7A1A"/>
+<circle cx="18" cy="28" r="2.2" fill="#2A160A"/><circle cx="28" cy="28" r="2.2" fill="#2A160A"/>
+<path d="M18.5 34q4.5 4 9 0" fill="none" stroke="#2A160A" stroke-width="2.6" stroke-linecap="round"/>
+</g>
 </svg>`;
 
 app.whenReady().then(async () => {

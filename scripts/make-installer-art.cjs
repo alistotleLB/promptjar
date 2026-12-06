@@ -9,23 +9,23 @@ const FONTS = path.join(__dirname, '..', 'src', 'fonts');
 const url = f => 'file:///' + path.join(FONTS, f).replace(/\\/g, '/');
 const OUT = path.join(__dirname, '..', 'build');
 
-// Same jar as scripts/make-icon.cjs, without the rounded tile.
-const jar = (fill, w, style = '', lines = '#FFF6EE') => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}" viewBox="3 2 24 27" style="${style}">
-<rect x="8" y="4" width="14" height="4.2" rx="1.8" fill="#1F2230"/>
-<path d="M6 11a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12.5a3.5 3.5 0 0 1-3.5 3.5h-11A3.5 3.5 0 0 1 6 23.5z" fill="${fill}" stroke="#1F2230" stroke-width="1.4"/>
-<rect x="10" y="14" width="10" height="2.8" rx="1.4" fill="${lines}"/>
-<rect x="10" y="19.5" width="6.5" height="2.8" rx="1.4" fill="${lines}"/>
+// The smiling jar of the logo (src/index.html, scripts/make-icon.cjs), without the sparkles and the tile.
+const jar = (fill, w, style = '', lid = '#FFB877') => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}" viewBox="4 8 38 38" style="${style}">
+<rect x="11" y="9" width="24" height="7" rx="3" fill="${lid}"/>
+<path d="M8 22a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v12a11 11 0 0 1-11 11h-8A11 11 0 0 1 8 34z" fill="${fill}"/>
+<circle cx="18" cy="28" r="2.2" fill="#2A160A"/><circle cx="28" cy="28" r="2.2" fill="#2A160A"/>
+<path d="M18.5 34q4.5 4 9 0" fill="none" stroke="#2A160A" stroke-width="2.6" stroke-linecap="round"/>
 </svg>`;
 const spark = (c, s, style) => `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 20 20" style="position:absolute;${style}"><path d="M10 0c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z" fill="${c}"/></svg>`;
 const dot = (c, s, style) => `<div style="position:absolute;width:${s}px;height:${s}px;border-radius:50%;background:${c};${style}"></div>`;
-const small = (fill, w, style) => jar(fill, w, 'position:absolute;' + style, '#1F2230');
+const small = (fill, w, style) => jar(fill, w, 'position:absolute;' + style, '#F4B98A');
 
 const sidebar = `
 <div class="art" style="width:164px;height:314px">
   ${dot('#FBE7A6', 120, 'left:22px;top:30px;opacity:.55')}
   ${small('#FDD6C4', 36, 'left:12px;top:22px;transform:rotate(-14deg)')}
   ${small('#CDEBD9', 32, 'right:12px;top:48px;transform:rotate(12deg)')}
-  ${jar('#F2683C', 96, 'position:absolute;left:34px;top:76px')}
+  ${jar('#E4582A', 96, 'position:absolute;left:34px;top:76px')}
   <div class="word" style="position:absolute;left:0;right:0;top:186px;text-align:center;font-size:27px">prompt<span>jar</span></div>
   ${small('#D3E3F9', 34, 'left:16px;top:244px;transform:rotate(10deg)')}
   ${small('#E3DAF7', 30, 'right:30px;top:262px;transform:rotate(-12deg)')}
@@ -39,7 +39,7 @@ const sidebar = `
 
 const header = `
 <div class="art" style="width:150px;height:57px">
-  ${jar('#F2683C', 28, 'position:absolute;left:6px;top:14px')}
+  ${jar('#E4582A', 28, 'position:absolute;left:6px;top:14px')}
   <div class="word" style="position:absolute;left:39px;top:13px;font-size:17px;line-height:30px;white-space:nowrap">prompt<span>jar</span></div>
   ${spark('#FBE7A6', 10, 'right:4px;top:4px')}
 </div>`;
