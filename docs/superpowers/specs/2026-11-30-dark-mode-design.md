@@ -49,7 +49,7 @@ preview text and search placeholder `#D2CCC4`.
 ## Claude's calls (Ali can overrule)
 - Sidebar button cycles Match Windows → Light → Dark; its icon shows the current choice (monitor / sun / moon)
   and its tooltip names it. Keeps the footer compact.
-- Palette starts from UI-AUDIT.md section 5: page `#1A1C26`, sidebar slightly lighter, cards `#242734`,
+- Palette starts from docs/UI-AUDIT.md section 5: page `#1A1C26`, sidebar slightly lighter, cards `#242734`,
   text `#F5EEE6`, outlines `#F5EEE6` at ~80%. Selected/"ink" buttons flip to cream with navy text.
   Jar colours become deeper versions of the same hues with light text on them. Final values set by a
   contrast check, not by eye alone.

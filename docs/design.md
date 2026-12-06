@@ -28,7 +28,7 @@ Ali picked A with the playful style from his "promptjar" screenshot.
 
 ## Look (from Ali's screenshot)
 Cream background, navy ink, orange "Add a prompt" button, pastel jar colors (peach, mint, butter, pink, sky), thick dark outlines on cards and search box, chunky rounded headings (Bricolage Grotesque), friendly body text (Figtree).
-Clickable mockup: prototype/index.html.
+Clickable mockup: prototype/index.html (removed 2026-12-06 once the real app replaced it; it is in git history).
 
 ## Left to decide before building (Claude's proposals)
 - **Platform:** a desktop app for Windows (Tauri or Electron) so it opens like any program and saves to a file on the PC. Simpler alternative: a web page that saves in the browser, but clearing browser data would erase the prompts, which breaks the "never lose prompts" rule.
