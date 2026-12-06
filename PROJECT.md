@@ -12,13 +12,13 @@ Works:   0.5.0 RELEASED 2026-12-06 (https://github.com/alistotleLB/promptjar/rel
          smiling-jar app icon and installer art, README screenshots retaken.
 Released: 0.5.0 (Ali: "Yes, ship it"). Files: Setup-0.5.0.exe 122 MB + blockmap, 0.5.0-portable.exe 111 MB, latest.yml,
          and PromptJar-Setup.exe (same installer, fixed name for the README's one-click button). Repo PUBLIC.
-Code:    main = v0.5.0 (commit 04649b5), pushed.
+Code:    main = v0.5.0 + cleanup (3919a92), pushed. Only branch: main. Tags v0.4.0, v0.4.1, v0.5.0.
 Tests:   npm test 82/82, test:desktop 55/55 (2026-12-06, before the release build). No test Electron left running.
 Feed:    releases/latest/download/latest.yml says 0.5.0, sha512 matches the installer; both download links answer 200.
          Not checked: an installed 0.4.1 actually offering 0.5.0 (Ali's C11).
 Broken:  nothing known.
-Not yet tried by Ali: C5, C6, C7, C8, C9 (shipped without C9), C10, C11.
-Next:    Ali runs C11. Each release: upload a copy of the installer named PromptJar-Setup.exe (README button links to it).
+Not yet tried by Ali: C11 (update from 0.4.1) and C12 (one look over 0.5.0). C5-C10 retired 2026-12-06.
+Next:    Ali runs C11 and C12. Each release: upload a copy of the installer named PromptJar-Setup.exe (README button links to it).
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -139,13 +139,10 @@ Storage: build output in release/ (git-ignored).
 - C2: release/PromptJar-Setup-0.1.0.exe. Result: 2026-11-28 pass, "All is good"
 - C3: release/PromptJar-Setup-0.2.0.exe. Gits section + universal search (7 steps). Result: 2026-11-28 pass, "All work .. push"
 - C4: release/PromptJar-Setup-0.3.0.exe. Websites, Add menu, bookmark import, backup (8 steps). Result: 2026-11-28 pass, "All work, push"
-- C5: `npm start` on branch ui-audit-fixes. The 17 design fixes (10 steps). Result: waiting
-- C6: `npm.cmd start` on branch ui-audit-fixes. Help > About PromptJar and Help > Check for updates (4 steps). Result: waiting
-- C7: `npm.cmd start` on branch ui-audit-fixes. Dark mode (5 steps: View > Theme each choice; sidebar button cycles; reopen keeps it; Match Windows + flip Windows' colour mode; look over cards, Add menu, a prompt, Edit, Gits, Websites, About). Result: waiting
-- C9: `npm.cmd start` on branch audit-fixes (0.4.1). 1) Add a prompt, type a name, close the window with X: it stays open and asks. 2) Paste a very long prompt (over 20,000 characters): all of it is saved. 3) Save a website link with #/something in it and open it: the same page opens. 4) Help > About says 0.4.1, has "Created by Ali Chehade Farhat", and GitHub page opens the repo. 5) Help > Take the tour: 5 steps, each pointing at the right control; Skip and Escape close it. Result: waiting
-- C10: installed PromptJar 0.4.0. 1) Open it: within a minute it downloads 0.4.1 and offers Restart to update. 2) See what's new lists the 0.4.1 items. 3) Restart to update: it reopens, What's new in 0.4.1 shows once. 4) Help > About says 0.4.1. 5) On github.com/alistotleLB/promptjar the orange Download button downloads PromptJar-Setup.exe. Result: waiting
-- C11: installed PromptJar 0.4.1. 1) Open it: within a minute it downloads 0.5.0 and offers Restart to update. 2) See what's new lists the 0.5.0 items. 3) Restart to update: it reopens in the new look (no title bar, smiling jar), What's new in 0.5.0 shows once. 4) The (i) button at the bottom left opens About and says 0.5.0. 5) The taskbar and Start menu show the smiling-jar icon. Result: waiting
-- C8: release/PromptJar-Setup-0.4.0.exe. Installer looks like PromptJar (welcome art, no 'for me/all users' page, 'Open PromptJar' at the end); after it opens, What's new 0.4.0 shows once; Help > About shows the update line, What's new, Licences. Result: waiting
+- C5-C10 (UI audit fixes, About/updates, dark mode, installer look, audit fixes + tour, update from 0.4.0): retired 2026-12-06, never run.
+  Their branches are merged and deleted; everything they covered is in 0.5.0 and is checked by C11 + C12 instead.
+- C11: installed PromptJar 0.4.1 (re-download from https://github.com/alistotleLB/promptjar/releases/tag/v0.4.1 if needed). 1) Open it: within a minute it downloads 0.5.0 and offers Restart to update. 2) See what's new lists the 0.5.0 items. 3) Restart to update: it reopens in the new look (no title bar, smiling jar), What's new in 0.5.0 shows once. 4) The (i) button at the bottom left opens About and says 0.5.0. 5) The taskbar and Start menu show the smiling-jar icon. Result: waiting
+- C12: PromptJar 0.5.0 (after C11, or a fresh install from the README's orange Download button). 1) The installer has PromptJar art, no 'for me/all users' page, and ends with 'Open PromptJar'. 2) Add a prompt, type a name, close the window with X: it stays open and asks. 3) The theme button at the bottom left cycles Match Windows > Light > Dark, and reopening the app keeps the choice. 4) The (i) button: About shows "Created by Ali Chehade Farhat", the update line, What's new, Licences; GitHub page opens the repo; Take the tour shows 5 steps on the right controls, and Skip and Escape close it. 5) Data menu > Back up saves a file. Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
 | Id | Date | Ali's words | Status |
@@ -165,14 +162,15 @@ Storage: build output in release/ (git-ignored).
 | N-012 | 2026-11-28 | "Also, change the "Add prompt" and "add git" buttons into one universal Add button. Inside it, it gives me the different item options "Prompt, Git, Website"" | done 2026-11-28, C4 pass |
 | N-013 | 2026-11-28 | "1, 2, 3, 4, 5, 7" (icon, preview picture, open/copy/note, favorites/recent/search, smart Add, bookmark import) | built 2026-11-28. guessed: smart Add shows the copied link as the top menu item |
 | N-014 | 2026-11-28 | "I agree with your picks." (pictures saved on the PC; bookmark import by ticking folders) | built 2026-11-28 |
-| N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | built 2026-11-30, waiting on C5 |
+| N-015 | 2026-11-30 | "Audit the UI design of this project and recommend changes. Do not change any files until I approve." then "Apply all 17" | released in 0.4.0; C5 retired 2026-12-06, covered by C12 |
 | N-016 | 2026-11-30 | "this doesnt seem like the new version" | the fixes had been wiped by the undo command; rebuilt from the session record, committed bc4f4ef on Ali's "Yes, save them" |
-| N-017 | 2026-11-30 | "Please revamp the About, and check for updates windows to fit the branding ... Also, when a new update is available, give the user a What's New list." | built 2026-11-30, waiting on C6 |
-| N-022 | 2026-12-06 | "I want to uplift the design .. here is the reference, remain as fathful to it as possible." / "Skip the filter" | built and committed 2026-12-06 on branch redesign |
-| N-021 | 2026-12-04 | "if someone is on the portable version, do they get an update is available notice with a link to download the update manually?" / "Yes, direct download" | built and committed 2026-12-04, test passes |
-| N-020 | 2026-12-04 | "Complete the tour and the about me, then commit" | built and committed 2026-12-04 on audit-fixes, waiting on C9 |
-| N-019 | 2026-12-04 | "audit this project using the technical audit skill. Use Astra for a second opinion." / "go ahead with all proposed fixes" | built 2026-12-04 on audit-fixes (uncommitted), waiting on Ali's yes to commit + C9 |
-| N-018 | 2026-11-30 | "Let's create a dark mode for the app." / "I'd like the app to have a manual switch, as well as an option to follow windows." / mockup feedback (softer borders, quieter copy buttons, brighter previews and jars, slimmer search, softer hover, one focus ring) / "Yes, commit and build" | built 2026-11-30, waiting on C7 |
+| N-017 | 2026-11-30 | "Please revamp the About, and check for updates windows to fit the branding ... Also, when a new update is available, give the user a What's New list." | released in 0.4.0; C6 retired 2026-12-06, covered by C11 + C12 |
+| N-022 | 2026-12-06 | "I want to uplift the design .. here is the reference, remain as fathful to it as possible." / "Skip the filter" | released in 0.5.0 2026-12-06, waiting on C11 |
+| N-023 | 2026-12-06 | "Please check if anything needs to be cleaned up in this project. old branches, versions, anything we no longer ned." / "Yes, clean up 1-4" / "Yes, update it" | done 2026-12-06: old installers (0.1.0-0.4.1) and win-unpacked deleted from release/; merged branches deleted here and on GitHub; UI-AUDIT.md -> docs/; prototype/ removed (in git history); tags fetched; C5-C10 retired for C12 |
+| N-021 | 2026-12-04 | "if someone is on the portable version, do they get an update is available notice with a link to download the update manually?" / "Yes, direct download" | released in 0.4.1, test passes |
+| N-020 | 2026-12-04 | "Complete the tour and the about me, then commit" | released in 0.4.1; C9 retired 2026-12-06, covered by C12 |
+| N-019 | 2026-12-04 | "audit this project using the technical audit skill. Use Astra for a second opinion." / "go ahead with all proposed fixes" | committed on Ali's yes and released in 0.4.1; C9 retired 2026-12-06, covered by C12 |
+| N-018 | 2026-11-30 | "Let's create a dark mode for the app." / "I'd like the app to have a manual switch, as well as an option to follow windows." / mockup feedback (softer borders, quieter copy buttons, brighter previews and jars, slimmer search, softer hover, one focus ring) / "Yes, commit and build" | released in 0.4.0; C7 retired 2026-12-06, covered by C12 |
 
 ### Approved and locked     (changing these needs Ali's yes)
 - 2026-11-26 "Let's do option A": sidebar-of-jars layout.
@@ -193,7 +191,6 @@ Storage: build output in release/ (git-ignored).
 - npm start fails in Ali's PowerShell (scripts disabled). / rule: tell Ali to run npm.cmd start.
 
 ## Handoff                   (replaced each session)
-STATE     0.5.0 released 2026-12-06 from main 04649b5 (pushed). Nothing open in the code.
-CHANGED   build/icon.png = smiling jar on a dark tile (scripts/make-icon.cjs draws it from the logo shapes in src/index.html);
-          installer art uses the smiling jar too (scripts/make-installer-art.cjs); docs/img retaken; README: side panel / list view line.
-OPEN      Ali's C11 (update from 0.4.1). The README hero (01) is the light theme; dark is shot 07.
+STATE     0.5.0 released 2026-12-06. Cleanup the same day: main 3919a92 (pushed), only branch main, release/ holds just the 0.5.0 files.
+CHANGED   docs/UI-AUDIT.md (moved), prototype/ removed, C5-C10 retired and replaced by C12.
+OPEN      Ali's C11 (update from 0.4.1) and C12 (look over 0.5.0). The README hero (01) is the light theme; dark is shot 07.
