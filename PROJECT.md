@@ -7,20 +7,18 @@ Repo: https://github.com/alistotleLB/promptjar (PUBLIC since 2026-11-30)
 A pretty, easy-to-use desktop library for prompts, GitHub repos and websites, kept in colored "jars", copied or opened in one click.
 
 ## Current state            (rewritten every session, 15 lines max)
-Works:   0.4.1 RELEASED 2026-12-04 (https://github.com/alistotleLB/promptjar/releases/tag/v0.4.1): technical-audit fixes
-         (safer library recovery, 200,000-char prompts, ask before closing a half-typed form, faster search), first-run tour,
-         About links, one-click portable download of new versions.
-Released: 0.4.1 (Ali: "release" / "Yes, publish"). Files: Setup-0.4.1.exe 122 MB + blockmap, 0.4.1-portable.exe 111 MB, latest.yml,
+Works:   0.5.0 RELEASED 2026-12-06 (https://github.com/alistotleLB/promptjar/releases/tag/v0.5.0): the redesign to Ali's reference
+         screenshot (smiling-jar logo, side panel instead of the view dialogs, new cards with copy/More, list layout, Data menu, no title bar),
+         smiling-jar app icon and installer art, README screenshots retaken.
+Released: 0.5.0 (Ali: "Yes, ship it"). Files: Setup-0.5.0.exe 122 MB + blockmap, 0.5.0-portable.exe 111 MB, latest.yml,
          and PromptJar-Setup.exe (same installer, fixed name for the README's one-click button). Repo PUBLIC.
-Code:    main = v0.4.1 (audit-fixes fast-forwarded into main). README: orange Download button + 4 install steps at the top.
-Tests:   npm test 82/82, test:desktop 55/55 (2026-12-06, after the redesign). No test Electron left running.
-Feed:    releases/latest/download/latest.yml says 0.4.1, sha512 matches the installer; both download links answer 200.
-         Not checked: an installed 0.4.0 actually offering 0.4.1 (Ali's C10).
-Redesign 0.5.0 (2026-12-06, merged into main, not released): whole window restyled to Ali's reference screenshot (dark): smiling-jar logo, side panel
-         instead of the view dialogs, cards with icon tile + jar name + copy/More row, list layout, Data menu, no title bar.
+Code:    main = v0.5.0 (commit 04649b5), pushed.
+Tests:   npm test 82/82, test:desktop 55/55 (2026-12-06, before the release build). No test Electron left running.
+Feed:    releases/latest/download/latest.yml says 0.5.0, sha512 matches the installer; both download links answer 200.
+         Not checked: an installed 0.4.1 actually offering 0.5.0 (Ali's C11).
 Broken:  nothing known.
-Not yet tried by Ali: C5, C6, C7, C8, C9 (shipped without C9), C10.
-Next:    Ali runs C10. Each release: upload a copy of the installer named PromptJar-Setup.exe (README button links to it).
+Not yet tried by Ali: C5, C6, C7, C8, C9 (shipped without C9), C10, C11.
+Next:    Ali runs C11. Each release: upload a copy of the installer named PromptJar-Setup.exe (README button links to it).
 
 ## Ali's goals              (his exact words, dated; never reworded)
 "I want to create a prompt library app. give me 3 design mockup options. It should look pretty and easy to use. Do not build anything yet." - Ali, 2026-11-26
@@ -126,8 +124,8 @@ Storage: build output in release/ (git-ignored).
 ## Tests and targets
 | Test | How to run | Target | Set by | Status |
 |------|------------|--------|--------|--------|
-| Unit | `npm test` | all pass | Claude | PASS 82/82 2026-12-04 |
-| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 50/50 2026-12-04 |
+| Unit | `npm test` | all pass | Claude | PASS 82/82 2026-12-06 |
+| Desktop | `npm run test:desktop` | all pass, 0 console errors | Claude | PASS 55/55 2026-12-06 |
 | Packaged app starts | launch release/win-unpacked/PromptJar.exe with PROMPTJAR_DATA_DIR | library.json created | Claude | PASS 2026-11-26 |
 | Mockup looks right | Ali: C1 | Ali likes it | Ali | PASS 2026-11-26 ("Everything works great!") |
 | Real app | Ali: C2 | works on his PC | Ali | PASS 2026-11-28 ("All is good") |
@@ -146,6 +144,7 @@ Storage: build output in release/ (git-ignored).
 - C7: `npm.cmd start` on branch ui-audit-fixes. Dark mode (5 steps: View > Theme each choice; sidebar button cycles; reopen keeps it; Match Windows + flip Windows' colour mode; look over cards, Add menu, a prompt, Edit, Gits, Websites, About). Result: waiting
 - C9: `npm.cmd start` on branch audit-fixes (0.4.1). 1) Add a prompt, type a name, close the window with X: it stays open and asks. 2) Paste a very long prompt (over 20,000 characters): all of it is saved. 3) Save a website link with #/something in it and open it: the same page opens. 4) Help > About says 0.4.1, has "Created by Ali Chehade Farhat", and GitHub page opens the repo. 5) Help > Take the tour: 5 steps, each pointing at the right control; Skip and Escape close it. Result: waiting
 - C10: installed PromptJar 0.4.0. 1) Open it: within a minute it downloads 0.4.1 and offers Restart to update. 2) See what's new lists the 0.4.1 items. 3) Restart to update: it reopens, What's new in 0.4.1 shows once. 4) Help > About says 0.4.1. 5) On github.com/alistotleLB/promptjar the orange Download button downloads PromptJar-Setup.exe. Result: waiting
+- C11: installed PromptJar 0.4.1. 1) Open it: within a minute it downloads 0.5.0 and offers Restart to update. 2) See what's new lists the 0.5.0 items. 3) Restart to update: it reopens in the new look (no title bar, smiling jar), What's new in 0.5.0 shows once. 4) The (i) button at the bottom left opens About and says 0.5.0. 5) The taskbar and Start menu show the smiling-jar icon. Result: waiting
 - C8: release/PromptJar-Setup-0.4.0.exe. Installer looks like PromptJar (welcome art, no 'for me/all users' page, 'Open PromptJar' at the end); after it opens, What's new 0.4.0 shows once; Help > About shows the update line, What's new, Licences. Result: waiting
 
 ## Ali's notes               (every request/feedback, word for word)
@@ -194,9 +193,7 @@ Storage: build output in release/ (git-ignored).
 - npm start fails in Ali's PowerShell (scripts disabled). / rule: tell Ali to run npm.cmd start.
 
 ## Handoff                   (replaced each session)
-STATE     main = 0.5.0 redesign (branch redesign fast-forwarded on Ali's "Yes, merge", 2026-12-06). Not pushed, not released.
-CHANGED   src/index.html (sidebar, header, side panel), src/styles.css (rewritten top half, new tokens), src/app.js (cards, panel, Data
-          menu, layout, card More menu = right-click menu), electron/main.cjs + theme.cjs (no title bar, overlay colours, pj:about),
-          preload.cjs (showAbout), tests (theme colours, Data menu clicks, +2 desktop checks), test/visual.cjs (screens 09-15).
-OPEN      App icon (build/icon.png) is still the old
-          jar; the logo is now the smiling jar. README screenshots (docs/img) predate the redesign: retake before the next release.
+STATE     0.5.0 released 2026-12-06 from main 04649b5 (pushed). Nothing open in the code.
+CHANGED   build/icon.png = smiling jar on a dark tile (scripts/make-icon.cjs draws it from the logo shapes in src/index.html);
+          installer art uses the smiling jar too (scripts/make-installer-art.cjs); docs/img retaken; README: side panel / list view line.
+OPEN      Ali's C11 (update from 0.4.1). The README hero (01) is the light theme; dark is shot 07.
