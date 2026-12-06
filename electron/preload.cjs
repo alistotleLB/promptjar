@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('promptjar', {
   exportBackup: library => ipcRenderer.invoke('pj:export', library),
   importBackup: () => ipcRenderer.invoke('pj:import'),
   showDataFolder: () => ipcRenderer.send('pj:show-folder'),
+  showAbout: () => ipcRenderer.send('pj:about'),
   openAppPage: () => ipcRenderer.send('pj:open-app-page'),
   tourDue: () => ipcRenderer.invoke('pj:tour-due'),
   keepCopy: () => ipcRenderer.invoke('pj:keep-copy'),

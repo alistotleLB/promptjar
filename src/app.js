@@ -27,6 +27,10 @@ const ICONS = {
   git: '<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5c0 4-4.5 3.5-10 6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  grid4: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/>',
+  more: '<circle cx="6" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="18" cy="12" r="1.1"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5S9.5 6.1 12 3.5z"/>',
 };
 const JAR_ICONS = ['video', 'pen', 'people', 'chat', 'doc', 'star', 'bulb', 'code', 'heart', 'music'];
@@ -55,7 +59,7 @@ const siteById = id => lib.sites.find(s => s.id === id);
 const isGits = () => section === 'gits';
 const isSites = () => section === 'sites';
 const SECTIONS = {
-  prompts: { jars: 'jars', items: 'prompts', word: 'prompt', all: 'All prompts', icon: 'home', heading: 'Your jars' },
+  prompts: { jars: 'jars', items: 'prompts', word: 'prompt', all: 'All prompts', icon: 'grid4', heading: 'Your jars' },
   gits: { jars: 'repoJars', items: 'repos', word: 'git', all: 'All gits', icon: 'git', heading: 'Your git jars' },
   sites: { jars: 'siteJars', items: 'sites', word: 'website', all: 'All websites', icon: 'globe', heading: 'Your website jars' },
 };
@@ -129,13 +133,17 @@ function renderSide() {
     { type: 'fav', label: 'Favorites', icon: 'star', n: items.filter(p => p.fav).length },
     { type: 'recent', label: 'Recently used', icon: 'clock', n: '' },
   ];
-  $('#views').innerHTML = views.map(v => `<button class="nav-btn" data-view="${v.type}" aria-current="${view.type === v.type}">${svg(v.icon)}<span class="label">${v.label}</span><span class="count">${v.n}</span></button>`).join('');
-  $('#jars').innerHTML = jarList().map(j => `
+  /* the view buttons show no count: the page title carries it (Ali's reference design) */
+  $('#views').innerHTML = views.map(v => `<button class="nav-btn${v.type === 'all' ? ' all-view' : ''}" data-view="${v.type}" aria-current="${view.type === v.type}">${v.type === 'all' && section === 'prompts' ? svg(v.icon, true) : svg(v.icon)}<span class="label">${v.label}</span></button>`).join('');
+  $('#jars').innerHTML = jarList().map(j => {
+    const n = items.filter(p => p.jarId === j.id).length;
+    return `
     <div class="jar-row">
-      <button class="nav-btn" data-jar="${esc(j.id)}" aria-current="${view.type === 'jar' && view.id === j.id}"><span class="swatch c-${j.color}">${svg(j.icon)}</span><span class="label">${esc(j.name)}</span><span class="count">${items.filter(p => p.jarId === j.id).length}</span></button>
+      <button class="nav-btn" data-jar="${esc(j.id)}" aria-current="${view.type === 'jar' && view.id === j.id}"><span class="swatch c-${j.color}">${svg(j.icon)}</span><span class="label">${esc(j.name)}</span><span class="count">${n || ''}<span class="sr-only">${n ? '' : 'empty'}</span></span></button>
       <button class="jar-edit" data-jar-edit="${esc(j.id)}" aria-label="Edit jar ${esc(j.name)}" title="Edit jar">${svg('edit')}</button>
-    </div>`).join('') +
-    `<button class="nav-btn new-jar" id="newJar"><span class="swatch">${svg('plus')}</span><span class="label">New jar</span></button>`;
+    </div>`;
+  }).join('');
+  $('#addLabel').textContent = 'New ' + sec().word;
 }
 
 /* ---------- grid ---------- */
@@ -155,14 +163,20 @@ const repoHit = (r, q) => [r.title, r.description, r.note, r.owner + '/' + r.rep
 const siteHit = (s, q) => [s.title, s.description, s.note, s.url, sjar(s.jarId).name].join(' ').toLowerCase().includes(q);
 
 const PREVIEW = 600; /* characters a card shows at most (it clamps to a few lines anyway) */
+/* one card: the jar's icon tile and a star, the title, the jar's name in its colour, a short preview, then a row of
+ * small actions with "More" (the same menu as a right-click) at the end. `sel` marks the one open in the side panel. */
+const cbtn = (attr, id, icon, label) => `<button class="cbtn" ${attr}="${esc(id)}" aria-label="${esc(label)}" title="${esc(label)}">${svg(icon)}</button>`;
+const moreBtn = (key, title) => `<button class="cbtn more" data-more="${esc(key)}" aria-label="More for ${esc(title)}" title="More">${svg('more', true)}</button>`;
+const cardStar = (attr, x) => `<button class="star" ${attr}="${esc(x.id)}" aria-pressed="${x.fav}" aria-label="Favorite: ${esc(x.title)}" title="${x.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', x.fav)}</button>`;
+const tile = jj => `<span class="tile c-${jj.color}" aria-hidden="true">${svg(jj.icon)}</span>`;
 function promptCard(p) {
-  const jj = jar(p.jarId), hasBlanks = blanksOf(p.text).length > 0;
-  return `<article class="card">
-      <div class="card-top"><span class="tag c-${jj.color}">${esc(jj.name)}</span>
-        <button class="star" data-star="${esc(p.id)}" aria-pressed="${p.fav}" aria-label="Favorite: ${esc(p.title)}" title="${p.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', p.fav)}</button></div>
+  const jj = jar(p.jarId), hasBlanks = blanksOf(p.text).length > 0, key = 'p:' + p.id;
+  return `<article class="card c-${jj.color}${panelKey === key ? ' sel' : ''}" data-key="${esc(key)}">
+      <div class="card-top">${tile(jj)}${cardStar('data-star', p)}</div>
       <h3><button class="card-open" data-open="${esc(p.id)}">${esc(p.title)}</button></h3>
+      <p class="jar-name">${esc(jj.name)}</p>
       <p class="preview">${withBlanks(p.text.length > PREVIEW ? p.text.slice(0, PREVIEW) : p.text)}</p>
-      ${hasBlanks ? `<button class="btn btn-fill" data-fill="${esc(p.id)}">${svg('edit')}Fill in and copy</button>` : `<button class="btn btn-ink" data-copy="${esc(p.id)}">Copy prompt</button>`}
+      <div class="card-foot">${hasBlanks ? cbtn('data-fill', p.id, 'copy', 'Fill in and copy') : cbtn('data-copy', p.id, 'copy', 'Copy prompt')}${moreBtn(key, p.title)}</div>
     </article>`;
 }
 
@@ -191,19 +205,14 @@ function repoMeta(r) {
   return parts.join('<span aria-hidden="true"> · </span>');
 }
 function repoCard(r) {
-  const jj = rjar(r.jarId), meta = repoMeta(r);
-  return `<article class="card repo-card">
-      <div class="card-top"><span class="tag c-${jj.color}">${esc(jj.name)}</span>
-        <button class="star" data-rstar="${esc(r.id)}" aria-pressed="${r.fav}" aria-label="Favorite: ${esc(r.title)}" title="${r.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', r.fav)}</button></div>
+  const jj = rjar(r.jarId), meta = repoMeta(r), key = 'r:' + r.id;
+  return `<article class="card repo-card c-${jj.color}${panelKey === key ? ' sel' : ''}" data-key="${esc(key)}">
+      <div class="card-top">${tile(jj)}${cardStar('data-rstar', r)}</div>
       <h3><button class="card-open" data-ropen="${esc(r.id)}">${esc(r.title)}</button></h3>
-      <p class="repo-path">${esc(r.owner + '/' + r.repo)}</p>
+      <p class="jar-name">${esc(jj.name)} <span class="repo-path">· ${esc(r.owner + '/' + r.repo)}</span></p>
       <p class="preview">${r.description ? esc(r.description) : '<i>No description</i>'}</p>
       ${meta ? `<p class="meta">${meta}</p>` : ''}
-      <button class="btn btn-ink" data-rgo="${esc(r.id)}">${svg('out')}Open on GitHub</button>
-      <div class="card-row">
-        <button class="btn btn-ghost" data-rlink="${esc(r.id)}">${svg('link')}Copy link</button>
-        <button class="btn btn-ghost" data-rclone="${esc(r.id)}" title="Copy the command you run in a terminal to download the code">${svg('code')}Copy command</button>
-      </div>
+      <div class="card-foot">${cbtn('data-rgo', r.id, 'out', 'Open on GitHub')}${cbtn('data-rlink', r.id, 'link', 'Copy link')}${cbtn('data-rclone', r.id, 'code', 'Copy download command')}${moreBtn(key, r.title)}</div>
     </article>`;
 }
 
@@ -214,18 +223,14 @@ function sitePic(s, jj) {
 }
 const siteIcon = s => s.icon ? `<img class="site-icon site-img" src="${imgUrl(s.icon)}" alt="">` : `<span class="site-icon none">${svg('globe')}</span>`;
 function siteCard(s) {
-  const jj = sjar(s.jarId);
-  return `<article class="card site-card">
+  const jj = sjar(s.jarId), key = 's:' + s.id;
+  return `<article class="card site-card c-${jj.color}${panelKey === key ? ' sel' : ''}" data-key="${esc(key)}">
       ${sitePic(s, jj)}
-      <div class="card-top"><span class="tag c-${jj.color}">${esc(jj.name)}</span>
-        <button class="star" data-sstar="${esc(s.id)}" aria-pressed="${s.fav}" aria-label="Favorite: ${esc(s.title)}" title="${s.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', s.fav)}</button></div>
-      <h3 class="site-title">${siteIcon(s)}<button class="card-open" data-sopen="${esc(s.id)}">${esc(s.title)}</button></h3>
-      <p class="repo-path">${esc(siteDomain(s.url))}</p>
+      <div class="card-top"><span class="tile site-tile" aria-hidden="true">${siteIcon(s)}</span>${cardStar('data-sstar', s)}</div>
+      <h3><button class="card-open" data-sopen="${esc(s.id)}">${esc(s.title)}</button></h3>
+      <p class="jar-name">${esc(jj.name)} <span class="repo-path">· ${esc(siteDomain(s.url))}</span></p>
       <p class="preview two">${s.description ? esc(s.description) : (s.needsInfo ? '<i>Filling in details…</i>' : '<i>No description</i>')}</p>
-      <div class="card-row">
-        <button class="btn btn-ink" data-sgo="${esc(s.id)}">${svg('out')}Open</button>
-        <button class="btn btn-ghost" data-slink="${esc(s.id)}">${svg('link')}Copy link</button>
-      </div>
+      <div class="card-foot">${cbtn('data-sgo', s.id, 'out', 'Open')}${cbtn('data-slink', s.id, 'link', 'Copy link')}${moreBtn(key, s.title)}</div>
     </article>`;
 }
 /* a picture file that went missing: show the fallback instead of a broken image */
@@ -249,6 +254,7 @@ function renderSearch(q) {
   };
   const total = Object.values(found).reduce((n, g) => n + g[1].length, 0);
   $('#title').textContent = 'Search';
+  $('#count').textContent = total; $('#sub').classList.remove('sr-only');
   $('#sub').innerHTML = `${total} match${total === 1 ? '' : 'es'} for “${esc(q)}” in everything you saved${total ? '<span class="sub-hint">Press Enter to pick the first result</span>' : ''}`;
   if (!total) {
     $('#grid').innerHTML = `<div class="empty"><h3>Nothing matches “${esc(q)}”</h3><p>Try a title, a jar name, or any word from the prompt.</p><button class="btn btn-ghost" id="clearQ">Clear search</button></div>`;
@@ -266,6 +272,7 @@ function renderMain() {
   const j = view.type === 'jar' ? jarList().find(x => x.id === view.id) || jarList()[0] : null;
   $('#title').textContent = j ? j.name : titles[view.type];
   const list = visible();
+  $('#count').textContent = list.length; $('#sub').classList.add('sr-only');
   $('#sub').textContent = isGits() ? `${plural(list.length, 'git')}. Your library of GitHub repos.` : isSites() ? `${plural(list.length, 'website')}. Your library of links.` : plural(list.length, 'prompt');
   if (!list.length) {
     let html;
@@ -286,12 +293,12 @@ function renderMain() {
   $('#grid').innerHTML = list.map(isGits() ? repoCard : isSites() ? siteCard : promptCard).join('');
 }
 
-const FOCUS_KEYS = ['data-star', 'data-view', 'data-jar', 'data-jar-edit', 'data-copy', 'data-fill', 'data-open', 'data-sort', 'data-section', 'data-rstar', 'data-ropen', 'data-rgo', 'data-rlink', 'data-rclone', 'data-sstar', 'data-sopen', 'data-sgo', 'data-slink'];
+const FOCUS_KEYS = ['data-more', 'data-star', 'data-view', 'data-jar', 'data-jar-edit', 'data-copy', 'data-fill', 'data-open', 'data-sort', 'data-section', 'data-rstar', 'data-ropen', 'data-rgo', 'data-rlink', 'data-rclone', 'data-sstar', 'data-sopen', 'data-sgo', 'data-slink'];
 function render() {
   const a = document.activeElement;
   const key = a && a.hasAttribute && FOCUS_KEYS.find(k => a.hasAttribute(k));
   const val = key && a.getAttribute(key);
-  renderSide(); renderMain();
+  renderSide(); renderMain(); syncPanel();
   if (key) { const el = document.querySelector(`[${key}="${CSS.escape(val)}"]`); if (el) el.focus(); }
 }
 
@@ -315,7 +322,7 @@ async function copyText(text, msg, btn) {
   }
   if (!ok) { toast('Couldn’t copy. Open the prompt, select the text and press Ctrl+C.', true); return false; }
   toast(msg || 'Copied to your clipboard');
-  if (btn) { const old = btn.innerHTML; btn.textContent = 'Copied'; btn.classList.add('done'); setTimeout(() => { if (btn.isConnected) { btn.innerHTML = old; btn.classList.remove('done'); } }, 1400); }
+  if (btn) { const old = btn.innerHTML; if (btn.classList.contains('cbtn')) btn.innerHTML = svg('check'); else btn.textContent = 'Copied'; btn.classList.add('done'); setTimeout(() => { if (btn.isConnected) { btn.innerHTML = old; btn.classList.remove('done'); } }, 1400); }
   return true;
 }
 function markUsed(p) { p.lastUsed = Date.now(); persist(); }
@@ -402,7 +409,7 @@ $('#askNo').addEventListener('click', () => closeOverlays());
 
 /* ---------- PromptJar's own messages from the app (About, updates), asked by the main process ----------
  * Everything that comes from outside (titles, notes, the file path) is set as text, never as HTML. */
-const JAR_ART = '<rect class="f-art-ink" x="27" y="8" width="42" height="14" rx="5"/><path class="f-orange s-art-ink" d="M18 34a12 12 0 0 1 12-12h36a12 12 0 0 1 12 12v40a14 14 0 0 1-14 14H32a14 14 0 0 1-14-14z" stroke-width="3"/><rect class="f-art-cream" x="30" y="44" width="36" height="8" rx="4"/><rect class="f-art-cream" x="30" y="60" width="24" height="8" rx="4"/>';
+const JAR_ART = '<rect class="f-lid" x="23" y="16" width="48" height="14" rx="6"/><path class="f-orange" d="M17 42a14 14 0 0 1 14-14h32a14 14 0 0 1 14 14v24a22 22 0 0 1-22 22H39a22 22 0 0 1-22-22z"/><circle class="f-face" cx="37" cy="54" r="4.4"/><circle class="f-face" cx="57" cy="54" r="4.4"/><path class="s-face" d="M38 66q9 8 18 0" fill="none" stroke-width="5" stroke-linecap="round"/>'; /* the smiling jar of the logo, at 96 px */
 const SPARKS = '<path class="dlg-pop f-butter s-art-ink" d="M10 18l2.5 5.5L18 26l-5.5 2.5L10 34l-2.5-5.5L2 26l5.5-2.5z" stroke-width="2" stroke-linejoin="round"/><path class="dlg-pop f-mint s-art-ink" d="M86 6l1.8 4.2L92 12l-4.2 1.8L86 18l-1.8-4.2L80 12l4.2-1.8z" stroke-width="2" stroke-linejoin="round"/>';
 const badge = (fill, inner) => `<g class="dlg-pop"><circle class="f-${fill} s-art-ink" cx="78" cy="76" r="16" stroke-width="3"/>${inner}</g>`;
 const B_CHECK = '<path class="s-art-ink" d="m71 76 5 5 9-10" fill="none" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>';
@@ -524,19 +531,68 @@ function updatePreview() {
   const v = blankValues();
   $('#vText').innerHTML = splitBlanks(current.text).map((part, i) => i % 2 ? (v[part] ? `<strong>${esc(v[part])}</strong>` : `<span class="blank">${esc(part)}</span>`) : esc(part)).join('');
 }
-function openView(p) {
-  current = p;
+let viewSnap = '';
+/* fills the prompt panel; the blank boxes are rebuilt only when the prompt's text changed, so typing in them survives a redraw */
+function fillView(p) {
   const j = jar(p.jarId);
-  $('#vTag').textContent = j.name; $('#vTag').className = 'tag c-' + j.color;
+  $('#vTag').textContent = j.name; $('#vTag').className = 'jar-name c-' + j.color;
   $('#vTitle').textContent = p.title;
   $('#vDesc').textContent = p.description || '';
   $('#vDesc').hidden = !p.description;
-  $('#vDelZone').hidden = true;
+  paintPanelStar('#vStar', p);
+  const snap = p.id + '\n' + p.text;
+  if (snap === viewSnap) { updatePreview(); return; }
+  viewSnap = snap;
   $('#vText').innerHTML = withBlanks(p.text);
   const b = blanksOf(p.text);
   $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks <span class="optional">(optional)</span></h3>' + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep it as {${esc(x)}}"></div>`).join('') : '';
   $('#vFills').hidden = !b.length;
-  openOverlay('#viewOverlay', b.length ? '#b0' : '#vCopy');
+}
+function openView(p) {
+  current = p; viewSnap = '';
+  $('#vDelZone').hidden = true;
+  fillView(p);
+  openPanel('#viewOverlay', 'p:' + p.id, blanksOf(p.text).length ? '#b0' : '#vCopy');
+}
+
+/* ---------- the side panel: one prompt, git or website, next to the cards (not a dialog: the cards stay usable) ---------- */
+const PANELS = ['#viewOverlay', '#gitViewOverlay', '#siteViewOverlay'];
+let panelKey = null; /* 'p:<id>', 'r:<id>' or 's:<id>' of the item in the panel */
+function paintPanelStar(sel, x) {
+  const b = $(sel);
+  b.setAttribute('aria-pressed', String(!!x.fav));
+  b.title = x.fav ? 'Remove from favorites' : 'Add to favorites';
+  b.innerHTML = svg('star', x.fav);
+}
+function markSelected() { $$('#grid .card').forEach(c => c.classList.toggle('sel', c.dataset.key === panelKey)); }
+function openPanel(id, key, focusSel) {
+  PANELS.forEach(p => $(p).classList.toggle('open', p === id));
+  panelKey = key;
+  $('.app').classList.add('has-panel');
+  $(id).querySelector('.panel-body').scrollTop = 0;
+  markSelected();
+  const target = focusSel && $(id).querySelector(focusSel);
+  if (target) target.focus();
+}
+/* close the panel; with focusCard, keyboard focus goes back to the card it came from (or the search box) */
+function closePanel(focusCard) {
+  if (!panelKey) return;
+  const key = panelKey;
+  PANELS.forEach(p => $(p).classList.remove('open'));
+  panelKey = null; current = currentRepo = currentSite = null; viewSnap = '';
+  $('.app').classList.remove('has-panel');
+  markSelected();
+  if (focusCard) { const el = document.querySelector(`#grid [data-key="${CSS.escape(key)}"] .card-open`); (el || $('#q')).focus(); }
+}
+const panelItem = () => !panelKey ? null : panelKey[0] === 'p' ? promptById(panelKey.slice(2)) : panelKey[0] === 'r' ? repoById(panelKey.slice(2)) : siteById(panelKey.slice(2));
+/* after any change: show the item's latest details, or close the panel if the item is gone */
+function syncPanel() {
+  if (!panelKey) return;
+  const x = panelItem();
+  if (!x) { closePanel(false); return; }
+  if (panelKey[0] === 'p') { current = x; fillView(x); }
+  else if (panelKey[0] === 'r') { currentRepo = x; fillGitView(x); }
+  else { currentSite = x; fillSiteView(x); }
 }
 
 /* add / edit prompt */
@@ -567,13 +623,13 @@ $('#editForm').addEventListener('submit', e => {
   persist(); closeOverlays(); render();
 });
 
-/* delete from the prompt view, with an inline "are you sure" */
+/* delete from the prompt panel, with an inline "are you sure" */
 $('#vDelete').addEventListener('click', () => { $('#vDelZone').hidden = false; $('#vDelNo').focus(); });
 $('#vDelNo').addEventListener('click', () => { $('#vDelZone').hidden = true; $('#vDelete').focus(); });
 $('#vDelYes').addEventListener('click', () => {
   if (!current) return;
   lib.prompts = lib.prompts.filter(p => p !== current);
-  current = null; lastFocus = null; persist(); closeOverlays(); render(); $('#q').focus(); toast('Prompt deleted');
+  closePanel(false); persist(); render(); $('#q').focus(); toast('Prompt deleted');
 });
 
 /* add / edit jar */
@@ -652,6 +708,7 @@ async function restoreNow(r) {
   const kept = await api.keepCopy();
   if (!kept.ok) { api.restoreCancel(); await ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); return; }
   const pics = r.imagesToken ? await api.restoreImages(r.imagesToken) : { failed: 0 }; /* only adds pictures, never deletes */
+  closePanel(false);
   lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
   render(); await saveNow();
   if (saveFailed) return; /* "Couldn't save" is already on screen, and PromptJar keeps trying */
@@ -673,16 +730,20 @@ function copyRepoClone(r, btn) { return copyText(cloneCommand(r.owner, r.repo), 
 
 function openGitView(r) {
   currentRepo = r;
+  $('#gvDelZone').hidden = true;
+  fillGitView(r);
+  openPanel('#gitViewOverlay', 'r:' + r.id, '#gvOpen');
+}
+function fillGitView(r) {
   const j = rjar(r.jarId);
-  $('#gvTag').textContent = j.name; $('#gvTag').className = 'tag c-' + j.color;
+  paintPanelStar('#gvStar', r);
+  $('#gvTag').textContent = j.name; $('#gvTag').className = 'jar-name c-' + j.color;
   $('#gvTitle').textContent = r.title;
   $('#gvPath').textContent = r.owner + '/' + r.repo;
   $('#gvDesc').textContent = r.description; $('#gvDesc').hidden = !r.description;
   const meta = repoMeta(r);
   $('#gvMeta').innerHTML = meta; $('#gvMeta').hidden = !meta;
   $('#gvNote').textContent = r.note; $('#gvNoteBox').hidden = !r.note;
-  $('#gvDelZone').hidden = true;
-  openOverlay('#gitViewOverlay', '#gvOpen');
 }
 
 function setLookup(msg, kind) { const el = $('#gLookup'); el.textContent = msg || ''; el.className = 'hint lookup' + (kind ? ' ' + kind : ''); }
@@ -778,7 +839,7 @@ $('#gvDelNo').addEventListener('click', () => { $('#gvDelZone').hidden = true; $
 $('#gvDelYes').addEventListener('click', () => {
   if (!currentRepo) return;
   lib.repos = lib.repos.filter(r => r !== currentRepo);
-  currentRepo = null; lastFocus = null; persist(); closeOverlays(); render(); $('#q').focus(); toast('Git deleted');
+  closePanel(false); persist(); render(); $('#q').focus(); toast('Git deleted');
 });
 
 /* ---------- websites ---------- */
@@ -795,15 +856,21 @@ function copySiteLink(s, btn) { return copyText(s.url, 'Link copied', btn).then(
 
 function openSiteView(s) {
   currentSite = s;
+  $('#svDelZone').hidden = true;
+  fillSiteView(s);
+  openPanel('#siteViewOverlay', 's:' + s.id, '#svOpen');
+}
+function fillSiteView(s) {
   const j = sjar(s.jarId);
-  $('#svTag').textContent = j.name; $('#svTag').className = 'tag c-' + j.color;
+  paintPanelStar('#svStar', s);
+  $('#svTag').textContent = j.name; $('#svTag').className = 'jar-name c-' + j.color;
   $('#svTitle').textContent = s.title;
   $('#svUrl').textContent = s.url;
-  $('#svPic').innerHTML = s.image ? `<img class="site-img" src="${imgUrl(s.image)}" alt="">` : ''; $('#svPic').hidden = !s.image;
+  const pic = s.image ? `<img class="site-img" src="${imgUrl(s.image)}" alt="">` : '';
+  if ($('#svPic').dataset.pic !== pic) { $('#svPic').innerHTML = pic; $('#svPic').dataset.pic = pic; } /* no reload flicker on redraws */
+  $('#svPic').hidden = !s.image;
   $('#svDesc').textContent = s.description; $('#svDesc').hidden = !s.description;
   $('#svNote').textContent = s.note; $('#svNoteBox').hidden = !s.note;
-  $('#svDelZone').hidden = true;
-  openOverlay('#siteViewOverlay', '#svOpen');
 }
 
 function setSLookup(msg, kind) { const el = $('#sLookup'); el.textContent = msg || ''; el.className = 'hint lookup' + (kind ? ' ' + kind : ''); }
@@ -915,10 +982,10 @@ $('#svDelNo').addEventListener('click', () => { $('#svDelZone').hidden = true; $
 $('#svDelYes').addEventListener('click', () => {
   if (!currentSite) return;
   lib.sites = lib.sites.filter(s => s !== currentSite);
-  currentSite = null; lastFocus = null; persist(); closeOverlays(); render(); $('#q').focus(); toast('Website deleted');
+  closePanel(false); persist(); render(); $('#q').focus(); toast('Website deleted');
 });
 
-function setSection(s) { if (s === section) return; section = s; view = { type: 'all', id: null }; $('#q').value = ''; render(); }
+function setSection(s) { if (s === section) return; closePanel(false); section = s; view = { type: 'all', id: null }; $('#q').value = ''; render(); }
 
 /* ---------- import bookmarks ---------- */
 let iFolders = [];  /* folders of the chosen profile: { path, name, depth, links } */
@@ -1102,6 +1169,36 @@ $('#addMenu').addEventListener('keydown', e => {
 });
 $('#addMenu').addEventListener('focusout', e => { if (!e.relatedTarget || !$('.add-wrap').contains(e.relatedTarget)) setTimeout(() => { if (!$('.add-wrap').contains(document.activeElement)) closeAddMenu(false); }, 0); });
 
+/* ---------- the Data menu (sidebar footer): back up, restore, show the folder ---------- */
+const dataMenuOpen = () => !$('#dataMenu').hidden;
+const dataItems = () => $$('#dataMenu [role=menuitem]');
+function openDataMenu() { $('#dataMenu').hidden = false; $('#dataBtn').setAttribute('aria-expanded', 'true'); dataItems()[0].focus(); }
+function closeDataMenu(focusBtn) {
+  if (!dataMenuOpen()) return;
+  $('#dataMenu').hidden = true; $('#dataBtn').setAttribute('aria-expanded', 'false');
+  if (focusBtn) $('#dataBtn').focus();
+}
+$('#dataMenu').addEventListener('keydown', e => {
+  const items = dataItems(), i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1].focus(); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDataMenu(true); }
+  else if (e.key === 'Tab') closeDataMenu(false);
+});
+$('#dataMenu').addEventListener('focusout', e => { if (!e.relatedTarget || !$('.data-wrap').contains(e.relatedTarget)) setTimeout(() => { if (!$('.data-wrap').contains(document.activeElement)) closeDataMenu(false); }, 0); });
+
+/* cards or a list: remembered on this computer (a page setting, so localStorage; never fatal if it's unavailable) */
+let layout = 'grid';
+try { if (localStorage.getItem('pj.layout') === 'list') layout = 'list'; } catch (e) { /* no storage: cards */ }
+function setLayout(l) {
+  layout = l === 'list' ? 'list' : 'grid';
+  try { localStorage.setItem('pj.layout', layout); } catch (e) { /* not remembered */ }
+  $('#grid').classList.toggle('list', layout === 'list');
+  $$('[data-layout]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.layout === layout)));
+}
+setLayout(layout);
+$('#sortSel').addEventListener('change', () => { sort = $('#sortSel').value === 'az' ? 'az' : 'recent'; renderMain(); markSelected(); });
+
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const t = e.target;
@@ -1116,7 +1213,7 @@ document.addEventListener('click', e => {
   const so2 = t.closest('[data-sopen]'); if (so2) { const s = siteById(so2.dataset.sopen); if (s) openSiteView(s); return; }
   if (t.closest('#svOpen')) { if (currentSite) { goSite(currentSite); render(); } return; }
   if (t.closest('#svLink')) { if (currentSite) copySiteLink(currentSite); return; }
-  if (t.closest('#svEdit')) { const s = currentSite; closeOverlays(); openSiteEdit(s); return; }
+  if (t.closest('#svEdit')) { if (currentSite) openSiteEdit(currentSite); return; }
   const rs = t.closest('[data-rstar]'); if (rs) { const r = repoById(rs.dataset.rstar); if (r) { r.fav = !r.fav; persist(); render(); toast(r.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
   const rg = t.closest('[data-rgo]'); if (rg) { const r = repoById(rg.dataset.rgo); if (r) { goRepo(r); renderSide(); } return; }
   const rl = t.closest('[data-rlink]'); if (rl) { const r = repoById(rl.dataset.rlink); if (r) copyRepoLink(r, rl); return; }
@@ -1125,7 +1222,7 @@ document.addEventListener('click', e => {
   if (t.closest('#gvOpen')) { if (currentRepo) { goRepo(currentRepo); render(); } return; }
   if (t.closest('#gvLink')) { if (currentRepo) copyRepoLink(currentRepo); return; }
   if (t.closest('#gvClone')) { if (currentRepo) copyRepoClone(currentRepo); return; }
-  if (t.closest('#gvEdit')) { const r = currentRepo; closeOverlays(); openGitEdit(r); return; }
+  if (t.closest('#gvEdit')) { if (currentRepo) openGitEdit(currentRepo); return; }
   /* picking a view or jar while searching ends the search, so the click visibly does something */
   const v = t.closest('[data-view]'); if (v) { $('#q').value = ''; view = { type: v.dataset.view, id: null }; render(); return; }
   const je = t.closest('[data-jar-edit]'); if (je) { openJar(jarList().find(j => j.id === je.dataset.jarEdit)); return; }
@@ -1141,16 +1238,23 @@ document.addEventListener('click', e => {
   if (t.closest('#emptyAdd')) { addHere(); return; }
   if (t.closest('#importBtn') || t.closest('#emptyImport')) { openImport(); return; }
   if (t.closest('#clearQ')) { $('#q').value = ''; renderMain(); $('#q').focus(); return; }
-  const so = t.closest('[data-sort]'); if (so) { sort = so.dataset.sort; $$('[data-sort]').forEach(b => b.setAttribute('aria-pressed', b === so)); renderMain(); return; }
+  const ly = t.closest('[data-layout]'); if (ly) { setLayout(ly.dataset.layout); return; }
+  const mo = t.closest('[data-more]'); if (mo) { const card = mo.closest('.card'); if (card) openCardMenu(card); return; }
+  if (t.closest('[data-panel-close]')) { closePanel(true); return; }
+  if (t.closest('#vStar,#gvStar,#svStar')) { const x = panelItem(); if (x) { x.fav = !x.fav; persist(); render(); toast(x.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
+  if (t.closest('#dataBtn')) { if (dataMenuOpen()) closeDataMenu(true); else openDataMenu(); return; }
+  if (dataMenuOpen() && !t.closest('#dataMenu')) closeDataMenu(false);
+  if (t.closest('#folderBtn')) { closeDataMenu(false); api.showDataFolder(); return; }
+  if (t.closest('#aboutBtn')) { api.showAbout(); return; }
   if (t.closest('#vCopy')) {
     const missing = blanksOf(current.text).filter(k => !blankValues()[k]).length;
     const p = current;
     copyText(fillBlanks(p.text, blankValues()), missing ? `Copied with ${missing} blank${missing > 1 ? 's' : ''} unchanged` : null).then(ok => { if (ok) { markUsed(p); render(); } });
     return;
   }
-  if (t.closest('#vEdit')) { const p = current; closeOverlays(); openEdit(p); return; }
-  if (t.closest('#backupBtn')) { backup(); return; }
-  if (t.closest('#restoreBtn')) { restore(); return; }
+  if (t.closest('#vEdit')) { if (current) openEdit(current); return; }
+  if (t.closest('#backupBtn')) { closeDataMenu(false); backup(); return; }
+  if (t.closest('#restoreBtn')) { closeDataMenu(false); restore(); return; }
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
   if (t.closest('[data-dlg-answer]')) { const c = t.closest('[data-dlg-answer]').dataset.dlgAnswer; answerDlg(c); closeOverlays(); return; }
   if (t.closest('[data-dlg-folder]')) { api.showDataFolder(); return; }
@@ -1184,11 +1288,17 @@ document.addEventListener('keydown', e => {
     else if (zone) { const no = zone.querySelector('.btn-ghost'); if (no) no.click(); else zone.hidden = true; }
     else tryClose();
   }
+  /* Escape with no dialog open: an open "delete?" question in the panel says no, else the panel closes */
+  if (e.key === 'Escape' && !open && panelKey && !e.defaultPrevented && e.target.id !== 'q' && !addMenuOpen() && !dataMenuOpen()) {
+    e.preventDefault();
+    const zone = [...$$('.panel.open .confirm-zone')].find(z => !z.hidden);
+    if (zone) zone.querySelector('.btn-ghost').click(); else closePanel(true);
+  }
   /* 3: Enter or Down in the search box goes to the first result's main button */
   if ((e.key === 'Enter' || e.key === 'ArrowDown') && !open && e.target.id === 'q' && e.target.value.trim()) {
-    const b = $('#grid .card .btn'); if (b) { e.preventDefault(); b.focus(); }
+    const b = $('#grid .card .cbtn'); if (b) { e.preventDefault(); b.focus(); }
   }
-  if (e.key === 'Enter' && open && open.id === 'viewOverlay' && e.target.dataset && e.target.dataset.blank !== undefined) { e.preventDefault(); $('#vCopy').click(); }
+  if (e.key === 'Enter' && !open && e.target.closest && e.target.closest('#viewOverlay') && e.target.dataset && e.target.dataset.blank !== undefined) { e.preventDefault(); $('#vCopy').click(); }
   if (e.key === 'Tab' && open) {
     const f = [...open.querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled && x.offsetParent !== null && !(x.type === 'radio' && !x.checked));
     if (!f.length) return;
@@ -1200,7 +1310,7 @@ document.addEventListener('keydown', e => {
 const THEME_ORDER = ['system', 'light', 'dark'];
 const THEME_NAMES = { system: 'Match Windows', light: 'Light', dark: 'Dark' };
 const THEME_ICONS = {
-  system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  system: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
   light: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   dark: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 };
@@ -1231,10 +1341,10 @@ api.onMenu(cmd => {
 /* ---------- first-run tour: one real control at a time, one sentence each ---------- */
 const TOUR = [
   { at: '.section-switch', text: 'Switch between your prompts, GitHub projects (gits) and websites here.' },
-  { at: '#jars', text: 'Jars are your folders: click one to see what’s inside, or make a new one at the bottom.' },
+  { at: '.jars-block', text: 'Jars are your folders: click one to see what’s inside, or make a new one with the plus.' },
   { at: '#addBtn', text: 'Add a prompt, a git or a website with this button, or press Ctrl+N.' },
   { at: '.search', text: 'Search finds anything you saved, in every section. Press Ctrl+K to jump here.' },
-  { at: '#grid .card .btn', text: 'Copy a prompt from its card. Words in {curly brackets} are blanks you fill in before it’s copied.' },
+  { at: '#grid .card .cbtn', text: 'Copy a prompt from its card, or click the card to see all of it. Words in {curly brackets} are blanks you fill in before it’s copied.' },
 ];
 let tourSteps = [], tourAt = 0;
 function startTour() {
@@ -1284,11 +1394,18 @@ window.addEventListener('resize', () => { if ($('#tourOverlay').classList.contai
 function moveTo(item, jars, word) {
   return { label: 'Move to jar', submenu: jars.map(j => ({ id: 'move:' + j.id, label: j.name, enabled: j.id !== item.jarId })) };
 }
-document.addEventListener('contextmenu', async e => {
+document.addEventListener('contextmenu', e => {
   if (document.querySelector('.overlay.open') || !api.itemMenu) return;
   const t = e.target;
   if (t.closest('input,textarea,select') || (String(window.getSelection()).trim() && !t.closest('.card,.jar-row'))) return;
-  const card = t.closest('.card'), jr = t.closest('.jar-row');
+  const card = t.closest('#grid .card'), jr = t.closest('.jar-row');
+  if (!card && !jr) return;
+  e.preventDefault();
+  openCardMenu(card, jr);
+});
+/* the menu of a card (its More button, or a right-click) or of a jar in the sidebar */
+async function openCardMenu(card, jr) {
+  if (!api.itemMenu) return;
   let items, act;
   if (card) {
     const ps = card.querySelector('[data-star]'), rs = card.querySelector('[data-rstar]'), ss = card.querySelector('[data-sstar]');
@@ -1336,10 +1453,9 @@ document.addEventListener('contextmenu', async e => {
     items = [{ id: 'edit', label: 'Edit jar…' }, { id: 'del', label: 'Delete jar…', enabled: jarList().length > 1 }];
     act = c => { openJar(j); if (c === 'del') $('#jDelete').click(); };
   } else return;
-  e.preventDefault();
   const choice = await api.itemMenu(items);
   if (choice) act(choice);
-});
+}
 
 /* ---------- start ---------- */
 (async function start() {

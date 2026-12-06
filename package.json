@@ -1,6 +1,6 @@
 {
   "name": "promptjar",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "PromptJar: a playful library for your AI prompts, GitHub repos and websites, kept in colored jars",
   "main": "electron/main.cjs",
   "private": true,

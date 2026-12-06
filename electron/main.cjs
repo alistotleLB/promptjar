@@ -115,16 +115,23 @@ function showWhatsNewOnce() {
 }
 /* ---------- theme: Match Windows / Light / Dark (View > Theme, or the sidebar button) ---------- */
 const windowBg = () => theme.windowBackground(settings.theme, nativeTheme.shouldUseDarkColors);
+const barOverlay = () => theme.titleBarOverlay(settings.theme, nativeTheme.shouldUseDarkColors);
+/* the window and its drawn-in window buttons follow the theme */
+function paintWindow() {
+  if (!win || win.isDestroyed()) return;
+  win.setBackgroundColor(windowBg());
+  try { win.setTitleBarOverlay(barOverlay()); } catch (e) { /* no overlay on this system */ }
+}
 function setTheme(t) {
   settings.theme = theme.normalizeTheme(t);
   nativeTheme.themeSource = settings.theme;
   saveSettings();
   buildMenu(); /* the View > Theme tick follows */
-  if (win && !win.isDestroyed()) win.setBackgroundColor(windowBg());
+  paintWindow();
   send('pj:theme-changed', settings.theme);
 }
 /* Windows switched light/dark while on Match Windows: keep the window's own background in step */
-nativeTheme.on('updated', () => { if (win && !win.isDestroyed()) win.setBackgroundColor(windowBg()); });
+nativeTheme.on('updated', paintWindow);
 ipcMain.handle('pj:get-theme', () => settings.theme);
 ipcMain.handle('pj:set-theme', (e, t) => { if (!win || e.sender !== win.webContents) return settings.theme; setTheme(t); return settings.theme; });
 
@@ -252,6 +259,7 @@ function tidyImages(lib) {
 }
 
 ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
+ipcMain.on('pj:about', e => { if (win && e.sender === win.webContents) showAbout(); }); /* the sidebar's About button */
 ipcMain.on('pj:open-app-page', () => { shell.openExternal(APP_PAGE); }); /* About: PromptJar's GitHub page, a fixed address */
 ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
 ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; });
@@ -339,6 +347,9 @@ function rememberBounds() {
 function createWindow() {
   win = new BrowserWindow({
     ...savedBounds(), minWidth: 900, minHeight: 600, backgroundColor: windowBg(), icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
+    /* no title bar: the page runs to the top and Windows draws its three window buttons over the top-right corner.
+       The app menu stays set (its shortcuts and the tests use it); its commands are on the page (Data, About, theme). */
+    titleBarStyle: 'hidden', titleBarOverlay: barOverlay(),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   });
   const wc = win.webContents;

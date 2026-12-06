@@ -15,10 +15,10 @@ test('nextTheme cycles Match Windows -> Light -> Dark -> Match Windows', () => {
 });
 
 test('windowBackground matches the page background so opening never flashes', () => {
-  assert.equal(windowBackground('system', true), '#1A1C26');
+  assert.equal(windowBackground('system', true), '#16171D');
   assert.equal(windowBackground('system', false), '#FFF6EE');
   assert.equal(windowBackground('light', true), '#FFF6EE');
-  assert.equal(windowBackground('dark', false), '#1A1C26');
+  assert.equal(windowBackground('dark', false), '#16171D');
 });
 
 test('labels are the words Ali sees', () => {

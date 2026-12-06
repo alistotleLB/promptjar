@@ -3,6 +3,14 @@
 PromptJar shows the items of each version in its own "What's new" window, so keep them short:
 at most 5 per version, each `Name: what it does for you`.
 
+## 0.5.0 - 2026-12-06
+
+- A new look: a smiling jar, brighter jar colours and cleaner cards, in light and dark.
+- Side panel: click a card to see the whole prompt beside your library, and copy or edit it from there.
+- List view: switch between cards and a compact list with the buttons next to Recent.
+- Quick actions on every card: copy in one click, or open More for everything else.
+- General performance and stability improvements.
+
 ## 0.4.1 - 2026-12-04
 
 - Safer library: if your prompts file goes missing or gets damaged, PromptJar opens your latest backup and tells you.

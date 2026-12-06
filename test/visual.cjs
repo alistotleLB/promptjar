@@ -42,6 +42,13 @@ const SCREENS = [
   ['05', 'update-ready', { env: UPDATE }, ready],
   ['06', 'update-whats-new', { env: UPDATE }, async a => { await ready(a); await a.page.click('[data-dlg-answer="news"]'); await a.page.waitForSelector('.dlg-k-update'); }],
   ['07', 'after-update', { settings: { lastVersion: '0.3.0' } }, async a => a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 })],
+  ['09', 'main-dark', { dark: true }, async () => {}],
+  ['10', 'panel-dark', { dark: true }, async a => { await a.page.click('[data-open="starter-1"]'); }],
+  ['11', 'panel-light', {}, async a => { await a.page.click('[data-open="starter-2"]'); }],
+  ['12', 'list-dark', { dark: true }, async a => { await a.page.click('[data-layout="list"]'); }],
+  ['13', 'gits-dark-panel', { dark: true }, async a => { await a.page.click('[data-section="gits"]'); const o = a.page.locator('[data-ropen]').first(); if (await o.count()) await o.click(); }],
+  ['14', 'small-panel-dark', { dark: true, size: [960, 640] }, async a => { await a.page.click('[data-open="starter-1"]'); }],
+  ['15', 'data-menu-dark', { dark: true }, async a => { await a.page.click('#dataBtn'); }],
   ['08', 'small-about-downloading', { size: [960, 620], env: { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '0.5.0', autoDelay: 600000 }) } },
     async a => { await about(a); await a.page.click('[data-dlg-answer="check"]'); await a.page.waitForSelector('.dlg-k-downloading'); await a.page.click('[data-dlg-answer="hide"]'); await about(a); }],
 ];

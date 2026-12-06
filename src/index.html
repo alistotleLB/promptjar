@@ -11,7 +11,7 @@
 <div class="app">
   <aside class="side" aria-label="Library">
     <div class="logo">
-      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect class="f-art-ink" x="6" y="2" width="18" height="5" rx="2"/><path class="f-orange" d="M5 10a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v14a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"/><rect class="f-art-cream" x="9" y="13" width="12" height="3" rx="1.5"/><rect class="f-art-cream" x="9" y="19" width="8" height="3" rx="1.5"/></svg>
+      <svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true"><path class="s-orange" d="M38.5 9.5l3-4M41 13.5l5-1M35 6.5l.5-4.5" fill="none" stroke-width="2.6" stroke-linecap="round"/><rect class="f-lid" x="11" y="9" width="24" height="7" rx="3"/><path class="f-orange" d="M8 22a7 7 0 0 1 7-7h16a7 7 0 0 1 7 7v12a11 11 0 0 1-11 11h-8A11 11 0 0 1 8 34z"/><circle class="f-face" cx="18" cy="28" r="2.2"/><circle class="f-face" cx="28" cy="28" r="2.2"/><path class="s-face" d="M18.5 34q4.5 4 9 0" fill="none" stroke-width="2.6" stroke-linecap="round"/></svg>
       <span>prompt<b>jar</b></span>
     </div>
     <div class="section-switch" role="group" aria-label="Section">
@@ -20,8 +20,8 @@
       <button data-section="sites" aria-pressed="false">Websites</button>
     </div>
     <nav class="nav" id="views" aria-label="Views"></nav>
-    <div>
-      <h2 id="jarsHeading">Your jars</h2>
+    <div class="jars-block">
+      <div class="jars-head"><h2 id="jarsHeading">Your jars</h2><button class="icon-btn" id="newJar" aria-label="New jar" title="New jar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
       <nav class="nav" id="jars" aria-labelledby="jarsHeading"></nav>
     </div>
     <div class="site-tools" id="siteTools" hidden>
@@ -29,12 +29,19 @@
       <div class="fill-status" id="fillStatus" role="status" hidden><span id="fillText"></span> <button class="inline-link" id="fillPause">Pause</button></div>
     </div>
     <div class="side-foot">
+      <p class="saved" id="saved" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Saved on this computer</span></p>
       <div class="row">
-        <button class="small-btn" id="backupBtn" title="Save a copy of all your prompts and gits to a file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Back up</button>
-        <button class="small-btn" id="restoreBtn" title="Replace your prompts and gits with a backup file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></svg>Restore</button>
+        <div class="data-wrap">
+          <button class="small-btn" id="dataBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="dataMenu">Data<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="pop-menu data-menu" id="dataMenu" role="menu" aria-label="Data" hidden>
+            <button role="menuitem" id="backupBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg><span><b>Back up</b><small>Save a copy of everything to a file</small></span></button>
+            <button role="menuitem" id="restoreBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></svg><span><b>Restore</b><small>Replace your library with a backup</small></span></button>
+            <button role="menuitem" id="folderBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span><b>Show the folder</b><small>Where PromptJar keeps your files</small></span></button>
+          </div>
+        </div>
         <button class="small-btn icon-only" id="themeBtn" title="Theme: Match Windows" aria-label="Theme: Match Windows"></button>
+        <button class="small-btn icon-only" id="aboutBtn" title="About PromptJar, updates and the tour" aria-label="About PromptJar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></svg></button>
       </div>
-      <p class="saved" id="saved" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg><span>Saved on this computer</span></p>
     </div>
   </aside>
 
@@ -42,14 +49,14 @@
     <div class="notice" id="notice" role="alert" hidden><p id="noticeText"></p><button class="small-btn" id="noticeOk">Got it</button></div>
     <div class="topbar">
       <label class="search">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <span class="sr-only">Search everything</span>
-        <input id="q" type="search" placeholder="Search everything" autocomplete="off" spellcheck="false">
+        <input id="q" type="search" placeholder="Search your library…" autocomplete="off" spellcheck="false">
         <span class="kbd" aria-hidden="true">Ctrl K</span>
       </label>
       <div class="add-wrap">
-        <button class="btn btn-orange" id="addBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-        <div class="add-menu" id="addMenu" role="menu" aria-label="Add" hidden>
+        <button class="btn btn-orange btn-big" id="addBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="addLabel">New prompt</span></button>
+        <div class="pop-menu add-menu" id="addMenu" role="menu" aria-label="Add" hidden>
           <button role="menuitem" class="add-copied" id="addCopied" hidden><span class="add-key" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><span><b>Use copied link</b><small id="addCopiedText"></small></span></button>
           <button role="menuitem" data-add="prompt"><span class="add-key" aria-hidden="true">1</span><span><b>Prompt</b><small>Text you copy into an AI</small></span></button>
           <button role="menuitem" data-add="git"><span class="add-key" aria-hidden="true">2</span><span><b>Git</b><small>A GitHub repo link</small></span></button>
@@ -59,39 +66,103 @@
     </div>
 
     <div class="head">
-      <div>
-        <h1 id="title">All prompts</h1>
+      <div class="head-title">
+        <h1 id="title">All prompts</h1><span class="count-pill" id="count" aria-hidden="true"></span>
         <p id="sub" role="status"></p>
       </div>
-      <div class="sort" role="group" aria-label="Sort" id="sortGroup">
-        <button aria-pressed="true" data-sort="recent">Recent</button>
-        <button aria-pressed="false" data-sort="az">A to Z</button>
+      <div class="head-tools">
+        <label class="sort-wrap"><span class="sr-only">Sort</span><select id="sortSel"><option value="recent">Recent</option><option value="az">A to Z</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></label>
+        <div class="layout-switch" role="group" aria-label="Layout">
+          <button class="icon-btn" data-layout="grid" aria-pressed="true" aria-label="Cards" title="Cards"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg></button>
+          <button class="icon-btn" data-layout="list" aria-pressed="false" aria-label="List" title="List"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".9" fill="currentColor"/><circle cx="4.5" cy="12" r=".9" fill="currentColor"/><circle cx="4.5" cy="18" r=".9" fill="currentColor"/></svg></button>
+        </div>
       </div>
     </div>
 
     <div class="grid" id="grid"></div>
   </main>
-</div>
 
-<!-- view a prompt and fill its blanks -->
-<div class="overlay" id="viewOverlay">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="vTitle">
-    <div class="modal-head">
-      <div><span class="tag" id="vTag"></span><h2 id="vTitle"></h2><p class="desc" id="vDesc" hidden></p></div>
-      <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </div>
-    <p class="prompt-full" id="vText"></p>
-    <div class="fields" id="vFills"></div>
-    <div class="confirm-zone" id="vDelZone" hidden>
-      <p>Delete this prompt? This can’t be undone.</p>
-      <div class="modal-actions"><button class="btn btn-ghost" id="vDelNo">Keep it</button><button class="btn btn-danger" id="vDelYes">Delete prompt</button></div>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-link" id="vDelete">Delete</button>
-      <button class="btn btn-ghost" id="vEdit">Edit</button>
-      <button class="btn btn-ink" id="vCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Copy prompt</button>
-    </div>
-  </div>
+  <!-- the detail panel on the right: one prompt, git or website at a time (filled in by app.js) -->
+  <aside class="side-panel" id="detail" aria-label="Details">
+    <section class="panel" id="viewOverlay" aria-labelledby="vTitle">
+      <div class="panel-head">
+        <h2 id="vTitle"></h2>
+        <button class="star big" id="vStar" aria-pressed="false" aria-label="Favorite"></button>
+        <button class="x" data-panel-close aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="panel-body">
+        <p class="jar-name" id="vTag"></p>
+        <p class="desc" id="vDesc" hidden></p>
+        <hr>
+        <p class="prompt-full" id="vText"></p>
+        <div class="fields" id="vFills"></div>
+        <div class="confirm-zone" id="vDelZone" hidden>
+          <p>Delete this prompt? This can’t be undone.</p>
+          <div class="modal-actions"><button class="btn btn-ghost" id="vDelNo">Keep it</button><button class="btn btn-danger" id="vDelYes">Delete prompt</button></div>
+        </div>
+        <button class="btn-link" id="vDelete">Delete prompt</button>
+      </div>
+      <div class="panel-foot">
+        <button class="btn btn-orange btn-big" id="vCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>Copy prompt</button>
+        <button class="btn btn-ghost btn-big" id="vEdit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Edit</button>
+      </div>
+    </section>
+
+    <section class="panel" id="gitViewOverlay" aria-labelledby="gvTitle">
+      <div class="panel-head">
+        <h2 id="gvTitle"></h2>
+        <button class="star big" id="gvStar" aria-pressed="false" aria-label="Favorite"></button>
+        <button class="x" data-panel-close aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="panel-body">
+        <p class="jar-name" id="gvTag"></p>
+        <p class="repo-path" id="gvPath"></p>
+        <hr>
+        <p class="desc" id="gvDesc" hidden></p>
+        <p class="meta" id="gvMeta"></p>
+        <div class="note-box" id="gvNoteBox"><h3>My note</h3><p id="gvNote"></p></div>
+        <div class="panel-row">
+          <button class="btn btn-ghost" id="gvLink">Copy link</button>
+          <button class="btn btn-ghost" id="gvClone" title="Copy the command you run in a terminal to download the code">Copy command</button>
+        </div>
+        <div class="confirm-zone" id="gvDelZone" hidden>
+          <p>Delete this git from your library? This can’t be undone.</p>
+          <div class="modal-actions"><button class="btn btn-ghost" id="gvDelNo">Keep it</button><button class="btn btn-danger" id="gvDelYes">Delete git</button></div>
+        </div>
+        <button class="btn-link" id="gvDelete">Delete git</button>
+      </div>
+      <div class="panel-foot">
+        <button class="btn btn-orange btn-big" id="gvOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Open on GitHub</button>
+        <button class="btn btn-ghost btn-big" id="gvEdit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Edit</button>
+      </div>
+    </section>
+
+    <section class="panel" id="siteViewOverlay" aria-labelledby="svTitle">
+      <div class="panel-head">
+        <h2 id="svTitle"></h2>
+        <button class="star big" id="svStar" aria-pressed="false" aria-label="Favorite"></button>
+        <button class="x" data-panel-close aria-label="Close details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="panel-body">
+        <p class="jar-name" id="svTag"></p>
+        <p class="repo-path" id="svUrl"></p>
+        <hr>
+        <div class="site-big" id="svPic" hidden></div>
+        <p class="desc site-desc" id="svDesc" hidden></p>
+        <div class="note-box" id="svNoteBox"><h3>My note</h3><p id="svNote"></p></div>
+        <div class="panel-row"><button class="btn btn-ghost" id="svLink">Copy link</button></div>
+        <div class="confirm-zone" id="svDelZone" hidden>
+          <p>Delete this website from your library? This can’t be undone.</p>
+          <div class="modal-actions"><button class="btn btn-ghost" id="svDelNo">Keep it</button><button class="btn btn-danger" id="svDelYes">Delete website</button></div>
+        </div>
+        <button class="btn-link" id="svDelete">Delete website</button>
+      </div>
+      <div class="panel-foot">
+        <button class="btn btn-orange btn-big" id="svOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Open</button>
+        <button class="btn btn-ghost btn-big" id="svEdit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Edit</button>
+      </div>
+    </section>
+  </aside>
 </div>
 
 <!-- add or edit a prompt -->
@@ -139,29 +210,6 @@
   </form>
 </div>
 
-<!-- view a git -->
-<div class="overlay" id="gitViewOverlay">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="gvTitle">
-    <div class="modal-head">
-      <div><span class="tag" id="gvTag"></span><h2 id="gvTitle"></h2><p class="repo-path" id="gvPath"></p><p class="desc" id="gvDesc" hidden></p></div>
-      <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </div>
-    <p class="meta" id="gvMeta"></p>
-    <div class="note-box" id="gvNoteBox"><h3>My note</h3><p id="gvNote"></p></div>
-    <div class="confirm-zone" id="gvDelZone" hidden>
-      <p>Delete this git from your library? This can’t be undone.</p>
-      <div class="modal-actions"><button class="btn btn-ghost" id="gvDelNo">Keep it</button><button class="btn btn-danger" id="gvDelYes">Delete git</button></div>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-link" id="gvDelete">Delete</button>
-      <button class="btn btn-ghost" id="gvEdit">Edit</button>
-      <button class="btn btn-ghost" id="gvLink">Copy link</button>
-      <button class="btn btn-ghost" id="gvClone" title="Copy the command you run in a terminal to download the code">Copy command</button>
-      <button class="btn btn-ink" id="gvOpen">Open on GitHub</button>
-    </div>
-  </div>
-</div>
-
 <!-- add or edit a git -->
 <div class="overlay" id="gitEditOverlay">
   <form class="modal" role="dialog" aria-modal="true" aria-labelledby="gTitleHead" id="gitForm" novalidate>
@@ -183,29 +231,6 @@
       <button type="submit" class="btn btn-orange" id="gSave">Save git</button>
     </div>
   </form>
-</div>
-
-<!-- view a website -->
-<div class="overlay" id="siteViewOverlay">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="svTitle">
-    <div class="modal-head">
-      <div><span class="tag" id="svTag"></span><h2 id="svTitle"></h2><p class="repo-path" id="svUrl"></p></div>
-      <button class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-    </div>
-    <div class="site-big" id="svPic" hidden></div>
-    <p class="desc site-desc" id="svDesc" hidden></p>
-    <div class="note-box" id="svNoteBox"><h3>My note</h3><p id="svNote"></p></div>
-    <div class="confirm-zone" id="svDelZone" hidden>
-      <p>Delete this website from your library? This can’t be undone.</p>
-      <div class="modal-actions"><button class="btn btn-ghost" id="svDelNo">Keep it</button><button class="btn btn-danger" id="svDelYes">Delete website</button></div>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-link" id="svDelete">Delete</button>
-      <button class="btn btn-ghost" id="svEdit">Edit</button>
-      <button class="btn btn-ghost" id="svLink">Copy link</button>
-      <button class="btn btn-ink" id="svOpen">Open</button>
-    </div>
-  </div>
 </div>
 
 <!-- add or edit a website -->

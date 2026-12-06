@@ -44,11 +44,11 @@ const lum = c => { const [r, g, b] = c.map(x => { x /= 255; return x <= 0.03928 
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
 const TEXT = [['text', 'bg'], ['text', 'bg-2'], ['text', 'surface'], ['text', 'modal-bg'], ['muted', 'surface'], ['muted', 'bg-2'], ['muted', 'bg'], ['muted', 'modal-bg'],
-  ['preview', 'surface'], ['placeholder', 'surface'], ['on-solid', 'solid'], ['on-solid', 'solid-hover'], ['card-btn-ink', 'card-btn'], ['card-btn-ink', 'card-btn-hover'],
+  ['preview', 'surface'], ['placeholder', 'surface'], ['on-solid', 'solid'], ['on-solid', 'solid-hover'], ['text', 'nav-sel'], ['text', 'pill'], ['muted', 'bg-2'],
   ['on-accent', 'btn-orange'], ['on-accent', 'btn-orange-hover'], ['on-accent', 'danger-fill'], ['on-accent', 'ok-fill'], ['blank-ink', 'blank-bg'],
   ['danger', 'surface'], ['danger', 'bg'], ['ok', 'bg'], ['warn-ink', 'modal-bg'], ['accent-text', 'modal-bg'], ['danger', 'modal-bg'], ['ok', 'modal-bg'], ['link-hover', 'modal-bg'], ['faint', 'surface']];
 const JARS = ['peach', 'mint', 'butter', 'pink', 'sky', 'lilac', 'sand', 'sage'];
-/* light mode must stay exactly as it was (spec), so its one known near-miss is accepted there:
+/* light mode's one known near-miss (kept from the first design) is accepted there:
  * the orange eyebrow on update messages is 4.47:1 (bold 13px). Dark must pass it. */
 const KNOWN_LIGHT = new Set(['accent-text on modal-bg']);
 const LINES = [['line', 'surface'], ['line', 'bg'], ['focus', 'bg'], ['focus', 'surface'], ['star-off', 'surface'], ['orange', 'surface']];
@@ -61,6 +61,11 @@ for (const [name, t] of [['light', lightRoot], ['dark', darkRoot]]) {
     for (const [fg, bg] of TEXT) check(fg, bg, 4.5);
     for (const j of JARS) check(j + '-ink', j, 4.5);
     for (const [fg, bg] of LINES) check(fg, bg, 3);
+    /* the big orange buttons carry 19px bold text (WCAG large text): 3:1 */
+    for (const bg of ['hero', 'hero-hover']) check('on-accent', bg, 3);
+    /* dark cards show the jar's name in the jar colour itself; light ones in its ink */
+    for (const j of JARS) check(name === 'dark' ? j : j + '-ink', 'surface', 4.5);
+    check('orange', 'bg', 3); check('line', 'bg-2', 3);
     if (name === 'dark') for (const bg of ['surface', 'bg', 'bg-2', 'modal-bg']) check('scroll', bg, 3); /* light keeps its soft scrollbar */
     assert.deepEqual(bad, []);
   });

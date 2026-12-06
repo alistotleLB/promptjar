@@ -196,10 +196,10 @@ t('back up writes a valid file; restoring a non-PromptJar file is refused', asyn
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: s });
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [o] });
   }, [bak, bad]);
-  await a.page.click('#backupBtn');
+  await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
   for (let i = 0; i < 30 && !fs.existsSync(bak); i++) await sleep(100);
   assert.equal(readLib(bak).prompts.length, 11);
-  await a.page.click('#restoreBtn');
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
   await a.page.waitForSelector('#askOverlay.open');
   assert.match(await a.page.textContent('#askDetail'), /isn’t a PromptJar backup/);
   await a.page.click('#askYes');
@@ -213,7 +213,7 @@ t('restore from a good backup replaces the prompts after asking', async () => {
   const lib = readLib(a.file); lib.prompts = lib.prompts.slice(0, 2);
   fs.writeFileSync(good, JSON.stringify(lib));
   await a.app.evaluate(({ dialog }, o) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [o] }); }, good);
-  await a.page.click('#restoreBtn');
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
   await a.page.click('#askYes');
   await waitSaved(a.file, l => l.prompts.length === 2);
   const kept = fs.readdirSync(a.dataDir).find(f => f.startsWith('library.before-restore-'));
@@ -289,7 +289,7 @@ t('restore is refused while the latest changes are not saved', async () => {
   fs.rmSync(a.file); fs.mkdirSync(a.file); /* from now on every save fails */
   await a.page.click('[data-star="starter-2"]');
   await a.page.waitForFunction(() => /Not saved/.test(document.querySelector('#saved').textContent), null, { timeout: 8000 });
-  await a.page.click('#restoreBtn');
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
   await a.page.click('#askYes');
   await a.page.waitForFunction(() => /Nothing was replaced/.test(document.querySelector('#askTitle').textContent), null, { timeout: 8000 });
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.id === 'starter-2').fav), true, 'the unsaved change is still there');
@@ -533,7 +533,7 @@ const imgLoaded = (page, sel) => page.waitForFunction(s => { const i = document.
 t('add menu: one button, keys 1/2/3, Esc closes, Ctrl+N opens it', async () => {
   const a = await launch();
   await withClipboard(a, 'just some words', async () => {
-    assert.equal((await a.page.textContent('#addBtn')).trim(), 'Add');
+    assert.equal((await a.page.textContent('#addBtn')).trim(), 'New prompt');
     await a.page.click('#addBtn');
     assert.ok(await a.page.locator('#addMenu').isVisible());
     assert.equal(await a.page.evaluate(() => document.activeElement.dataset.add), 'prompt');
@@ -740,13 +740,13 @@ t('backup carries website pictures; restore puts them back', async () => {
   const s = readLib(a.file).sites[0];
   const bak = path.join(a.dataDir, 'with-pics.json');
   await a.app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, bak);
-  await a.page.click('#backupBtn');
+  await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
   for (let i = 0; i < 30 && !fs.existsSync(bak); i++) await sleep(100);
   const b = readLib(bak);
   assert.ok(b.siteImages[s.icon] && b.siteImages[s.image], 'pictures are in the backup');
   assert.ok(!('siteImages' in readLib(a.file)), 'library.json holds no pictures');
   fs.rmSync(path.join(a.dataDir, 'site-images'), { recursive: true });
-  await a.page.click('#restoreBtn');
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
   await a.page.waitForSelector('#askOverlay.open');
   assert.match(await a.page.textContent('#askDetail'), /1 website/);
   await a.page.click('#askYes');
@@ -810,7 +810,7 @@ t('search: title matches come first; Enter goes to the first result main button'
   assert.ok(first.toLowerCase().includes(word.toLowerCase()), 'first result has the word in its title: ' + first);
   assert.match(await a.page.textContent('#sub'), /Press Enter to pick the first result/);
   await a.page.keyboard.press('Enter');
-  assert.equal(await a.page.evaluate(() => document.activeElement === document.querySelector('#grid .card .btn')), true);
+  assert.equal(await a.page.evaluate(() => document.activeElement === document.querySelector('#grid .card .cbtn')), true);
   assert.deepEqual(a.errors, []);
   kill(a.app);
 });
@@ -987,7 +987,7 @@ t('after an update, the first start shows the CHANGELOG once; never on a fresh i
 
 /* theme: Playwright pretends the system is light unless told otherwise, so these tests switch that off */
 const bodyBg = page => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-const LIGHT_BG = 'rgb(255, 246, 238)', DARK_BG = 'rgb(26, 28, 38)';
+const LIGHT_BG = 'rgb(255, 246, 238)', DARK_BG = 'rgb(22, 23, 29)';
 const themeChecked = a => a.app.evaluate(({ Menu }) => ['system', 'light', 'dark'].find(t => Menu.getApplicationMenu().getMenuItemById('theme-' + t).checked));
 const waitBg = async (page, want) => { for (let i = 0; i < 40 && (await bodyBg(page)) !== want; i++) await sleep(50); assert.equal(await bodyBg(page), want); };
 
@@ -1008,7 +1008,7 @@ t('theme button cycles Match Windows, Light, Dark and is remembered', async () =
   await a.page.emulateMedia({ colorScheme: null });
   assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Dark');
   await waitBg(a.page, DARK_BG);
-  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor()), '#1A1C26');
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor()), '#16171D');
   assert.deepEqual(a.errors, []);
   kill(a.app);
 });
@@ -1100,7 +1100,7 @@ t('tour: a fresh install shows it once; Next walks five real controls; Let’s g
   /* the ring sits on the control the step names */
   const hugs = sel => a.page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(), g = document.querySelector('#tourRing').getBoundingClientRect(); return g.left <= r.left && g.top <= r.top && g.right >= r.right && g.bottom >= r.bottom; }, sel);
   assert.ok(await hugs('.section-switch'));
-  for (const [n, sel] of [[2, '#jars'], [3, '#addBtn'], [4, '.search'], [5, '#grid .card .btn']]) {
+  for (const [n, sel] of [[2, '.jars-block'], [3, '#addBtn'], [4, '.search'], [5, '#grid .card .cbtn']]) {
     await a.page.click('#tourNext');
     assert.match(await tourText(a.page), new RegExp(n + ' of 5'));
     await sleep(300); /* the ring slides */
@@ -1119,6 +1119,60 @@ t('tour: a fresh install shows it once; Next walks five real controls; Let’s g
   await sleep(800);
   assert.equal(await b.page.locator('#tourOverlay.open').count(), 0, 'shown once only');
   kill(b.app);
+});
+
+t('side panel: opens beside the cards and marks the card; Edit keeps it open and up to date; Escape closes it', async () => {
+  const prof = path.join(tmp, 'panel-profile');
+  const a = await launch(null, {}, prof);
+  await a.page.click('[data-open="starter-2"]');
+  assert.ok(await a.page.locator('#viewOverlay.open').isVisible());
+  assert.ok(await a.page.locator('.app.has-panel').count());
+  assert.equal(await a.page.getAttribute('#grid .card.sel', 'data-key'), 'p:starter-2');
+  assert.equal(await a.page.locator('.overlay.open').count(), 0, 'not a dialog');
+  /* the cards stay usable: another card replaces the panel's prompt */
+  await a.page.click('[data-open="starter-1"]');
+  assert.equal(await a.page.getAttribute('#grid .card.sel', 'data-key'), 'p:starter-1');
+  await a.page.fill('[data-blank="topic"]', 'tea');
+  /* the panel's star is the prompt's own */
+  const fav = await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.id === 'starter-1').fav);
+  await a.page.click('#vStar');
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.id === 'starter-1').fav), !fav);
+  assert.equal(await a.page.inputValue('[data-blank="topic"]'), 'tea', 'a redraw keeps what was typed in a blank');
+  await a.page.click('#vEdit');
+  await a.page.fill('#eName', 'Outline for a video');
+  await a.page.click('#eSave');
+  assert.equal(await a.page.textContent('#vTitle'), 'Outline for a video');
+  assert.ok(await a.page.locator('#viewOverlay.open').isVisible(), 'still open after editing');
+  await a.page.focus('#vCopy');
+  await a.page.keyboard.press('Escape');
+  assert.equal(await a.page.locator('.app.has-panel').count(), 0);
+  assert.equal(await a.page.locator('#grid .card.sel').count(), 0);
+  assert.equal(await a.page.evaluate(() => document.activeElement.dataset.open), 'starter-1', 'focus goes back to the card');
+  /* the Data menu works from the keyboard */
+  await a.page.click('#dataBtn');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'backupBtn', 'Data menu: focus on its first item');
+  await a.page.keyboard.press('ArrowDown');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'restoreBtn');
+  await a.page.keyboard.press('Escape');
+  assert.ok(await a.page.locator('#dataMenu').isHidden());
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'dataBtn');
+  /* list layout is remembered */
+  await a.page.click('[data-section="prompts"]');
+  await a.page.click('[data-layout="list"]');
+  assert.ok(await a.page.locator('#grid.list').count());
+  await closeNormally(a.app);
+  const b = await launch(a.dataDir, {}, prof);
+  assert.ok(await b.page.locator('#grid.list').count(), 'list layout after a restart');
+  assert.equal(await b.page.getAttribute('[data-layout="list"]', 'aria-pressed'), 'true');
+  kill(b.app);
+});
+
+t('no title bar: no menu row, and the top strip drags the window', async () => {
+  const a = await launch();
+  const overlay = await a.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return w.isMenuBarVisible(); });
+  assert.equal(overlay, false, 'no menu bar row');
+  assert.equal(await a.page.evaluate(() => getComputedStyle(document.querySelector('.topbar')).webkitAppRegion || getComputedStyle(document.querySelector('.topbar')).getPropertyValue('-webkit-app-region')), 'drag');
+  kill(a.app);
 });
 
 t('tour: Escape or Skip closes it at once; Help > Take the tour and About replay it; never after an update', async () => {
