@@ -3,6 +3,11 @@
 PromptJar shows the items of each version in its own "What's new" window, so keep them short:
 at most 5 per version, each `Name: what it does for you`.
 
+## 0.5.2 - 2026-12-22
+
+- What’s new: see everything that changed since the version you had, not only the latest.
+- Clearer errors: error messages now have their own warning sign.
+
 ## 0.5.1 - 2026-12-22
 
 - General performance and stability improvements.
