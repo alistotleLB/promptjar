@@ -24,12 +24,16 @@ npm run dist:win         # installer + portable exe in release/
 - Test-only switches (`PROMPTJAR_GITHUB_API`, `PROMPTJAR_ALLOW_LOCAL_SITES`, `PROMPTJAR_BOOKMARKS_DIR`, `PROMPTJAR_TEST_NO_TOUR`, `PROMPTJAR_TEST_BEHIND`, `PROMPTJAR_TEST_QUIET`, `PROMPTJAR_TEST_UPDATE`) work only from source (`electron/devonly.cjs`, and `quiet.cjs` / `updater.cjs` for the last three); the installed app ignores them. `PROMPTJAR_DATA_DIR` works in both (used to try a packaged build on a test folder).
 - GitHub lookups use the public API with no sign-in (`electron/github.cjs`). Website details are read from the page's `<head>` only, never by running the site (`electron/siteinfo.cjs`). Links on this computer or the local network are refused.
 - Website pictures are saved once into `site-images\` and shown through the read-only `pjimg://` scheme (`electron/siteimages.cjs`).
-- Updates come from GitHub Releases through electron-updater (`electron/updater.cjs`). A downloaded update is installed by PromptJar itself when its last window closes (`installRequested` / `install`, called from `window-all-closed`), never by electron-updater's `autoInstallOnAppQuit`: that is armed only at the moment a download finishes. What's new after an update is read from `CHANGELOG.md`, which ships inside the app.
+- Updates come from GitHub Releases through electron-updater (`electron/updater.cjs`). A downloaded update is installed by PromptJar itself when its last window closes (`installRequested` / `install`, called from `window-all-closed`), never by electron-updater's `autoInstallOnAppQuit`: that is armed only at the moment a download finishes.
+- What's new (`electron/changelog.cjs`) always covers every version after the user's own, newest first: a heading per version, at most 5 items each, and "General performance and stability improvements." once at the end (a version with nothing else gets no heading).
+  - After updating, and from About and Help: read from the `CHANGELOG.md` inside the app. The version the user came from is kept as `updatedFrom` in `promptjar-settings.json` until the next update. A settings file without `lastVersion` counts as 0.3.0; a damaged one shows only the current version. Never on a fresh install.
+  - Before updating (the portable copy too): read from the `CHANGELOG.md` of the new version's tag on GitHub (`raw.githubusercontent.com`, 8 s at most, starts together with the download). If it can't be read or doesn't list the new version: that version's release notes, then a link to GitHub.
+  - Tests never go online: `PROMPTJAR_TEST_UPDATE` takes `changelog` (the file's text) and `changelogDelay`.
 - Every message (About, updates, What's new) is drawn by the page in PromptJar's style, never as a Windows message box.
 
 ## Releasing
 
-1. Add the version to `CHANGELOG.md` (at most 5 items, `Name: what it does for you`) and raise `version` in `package.json`.
+1. Add the version to `CHANGELOG.md` (at most 5 items, `Name: what it does for you`) and raise `version` in `package.json`. The tag must include that entry: installed copies read `CHANGELOG.md` from it before updating.
 2. Write `docs/RELEASE-NOTES-<version>.md`.
 3. `npm test`, `npm run test:desktop`, then `npm run dist:win`.
 4. `gh release create v<version> --notes-file docs/RELEASE-NOTES-<version>.md` with the installer, its `.blockmap`, the portable exe and `latest.yml`.

@@ -455,12 +455,18 @@ function updateLine(st, auto) {
     default: return auto === false ? 'Automatic checks are off. Turn them on in the Help menu.' : 'PromptJar checks for updates each time it starts.';
   }
 }
-function whatsNewBox(spec) {
-  const box = mk('div', 'whats-new');
-  box.append(mk('h3', '', 'What’s new' + (spec.version ? ' in ' + spec.version : '')));
-  const notes = Array.isArray(spec.notes) ? spec.notes.slice(0, 12) : [];
-  if (notes.length) { const ul = mk('ul'); notes.forEach(n => ul.append(mk('li', '', n))); box.append(ul); }
-  else box.append(mk('p', 'none', 'No details were written for this version.'));
+/* news (electron/changelog.cjs): { version, since, changes: [{ version, items }], general }. With `since` it covers several
+ * versions: a heading for each, newest first. The general line stands on its own at the end, or is the list if there is nothing else. */
+const GENERAL_LINE = 'General performance and stability improvements.';
+function whatsNewBox(news) {
+  const box = mk('div', 'whats-new'), scroll = mk('div', 'whats-new-scroll');
+  const title = mk('h3', '', 'What’s new ' + (news.since ? 'since ' + news.since : 'in ' + news.version)); title.id = 'whatsNewTitle';
+  const list = items => { const ul = mk('ul'); items.forEach(i => ul.append(mk('li', '', i))); return ul; };
+  news.changes.forEach(c => { if (news.since) scroll.append(mk('h4', '', 'Version ' + c.version)); scroll.append(list(c.items)); });
+  if (news.general) scroll.append(news.changes.length ? mk('p', 'general', GENERAL_LINE) : list([GENERAL_LINE]));
+  else if (!news.changes.length) scroll.append(mk('p', 'none', 'No details were written for this version.'));
+  scroll.setAttribute('role', 'group'); scroll.setAttribute('aria-labelledby', title.id);
+  box.append(title, scroll);
   return box;
 }
 function renderDlg(spec) {
@@ -499,9 +505,9 @@ function renderDlg(spec) {
     v.append(mk('span', '', spec.current || ''));
     v.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>');
     v.append(mk('span', 'new', spec.version || ''));
-    body.append(v, whatsNewBox(spec));
+    body.append(v, whatsNewBox(spec.news));
   }
-  if (kind === 'updated') body.append(whatsNewBox(spec));
+  if (kind === 'updated') body.append(whatsNewBox(spec.news));
   if (kind === 'downloading') {
     const start = Math.max(0, Math.min(100, Number(spec.progress) || 0));
     const w = mk('div', 'dlg-progress'); const pr = mk('progress'); pr.max = 100; pr.value = start; pr.id = 'dlgBar'; pr.setAttribute('aria-label', 'Download progress');

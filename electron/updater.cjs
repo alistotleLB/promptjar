@@ -7,8 +7,9 @@
  * getStatus() feeds the update line in About; every change is also pushed through ctx.status.
  * Every message is shown by the page in PromptJar's own style (ctx.ask), never as a Windows message box.
  * Tests: PROMPTJAR_TEST_UPDATE (source runs only, never in the installed app) fakes GitHub's answer, see fakeUpdater(). */
-const { app, shell } = require('electron');
+const { app, shell, net } = require('electron');
 const { whatsNew } = require('./releasenotes.cjs');
+const changelog = require('./changelog.cjs');
 
 const RELEASES_PAGE = 'https://github.com/alistotleLB/promptjar/releases/latest';
 const PORTABLE = !!process.env.PORTABLE_EXECUTABLE_DIR;
@@ -17,8 +18,8 @@ const AUTO_DELAY_MS = 8000;
 let ctx = null;
 let busy = false;
 let reopen = false;    /* Restart to update was chosen: open PromptJar again after installing */
-let found = null;      /* { version, notes } while it downloads */
-let ready = null;      /* { version, notes } once downloaded */
+let found = null;      /* { version, news, reading, read } while it downloads, see withNews() */
+let ready = null;      /* the same once downloaded */
 let updater = null;
 
 const fake = !app.isPackaged && process.env.PROMPTJAR_TEST_UPDATE ? (() => { try { return JSON.parse(process.env.PROMPTJAR_TEST_UPDATE); } catch (e) { return null; } })() : null;
@@ -36,6 +37,19 @@ const getStatus = () => status || baseStatus();
 function allowsRequest(d) {
   if (d.webContentsId) return false;
   return /^https:\/\/([\w-]+\.)*(github\.com|githubusercontent\.com)\//i.test(d.url);
+}
+
+/* What's new before updating: everything since this version, from the new version's own CHANGELOG.md on GitHub. Until that
+ * is read (`reading` settles, 8 s at most), and when it can't be, news holds the newest version's release notes. */
+function withNews(info) {
+  const up = { version: info.version, news: changelog.newsFromLines(whatsNew(info.releaseNotes), info.version) };
+  up.reading = changelog.fetchNews(fake ? fakeFetch : (url, o) => net.fetch(url, o), app.getVersion(), info.version).then(n => { if (n) up.news = n; up.read = true; });
+  return up;
+}
+/* tests never go online: { changelog: the text of the new version's CHANGELOG.md (left out = can't be read), changelogDelay } */
+async function fakeFetch() {
+  await new Promise(r => setTimeout(r, fake.changelogDelay || 0));
+  return { ok: typeof fake.changelog === 'string', text: async () => fake.changelog };
 }
 
 /* test stand-in for electron-updater: { version, notes, fail, downloadFail, autoDelay, installLog: a file that gets one line per install asked for,
@@ -106,23 +120,23 @@ async function checkNow(manual) {
     if (manual) await ask({ kind: 'warn', eyebrow: 'Updates', title: 'Couldn’t check for updates', detail: plainReason(e), buttons: OK });
     return;
   }
-  busy = false;
   if (!info) {
+    busy = false;
     setStatus({ state: 'uptodate' });
     if (manual) await ask({ kind: 'ok', eyebrow: 'Updates', title: 'You’re up to date', detail: 'You have PromptJar ' + app.getVersion() + ', the newest version.', buttons: OK });
     return;
   }
-  const notes = whatsNew(info.releaseNotes);
-  if (PORTABLE) { setStatus({ state: 'portable', version: info.version }); await offerPortable(info.version, notes); return; }
-  await download({ version: info.version, notes }, manual);
+  const up = withNews(info);
+  if (PORTABLE) { await up.reading; busy = false; setStatus({ state: 'portable', version: up.version }); await offerPortable(up.version, up.news); return; }
+  await download(up, manual);
 }
 
 /* the new portable .exe itself (same name as package.json "portable.artifactName", release tag vX.Y.Z) */
 const portableFile = v => 'https://github.com/alistotleLB/promptjar/releases/download/v' + v + '/PromptJar-' + v + '-portable.exe';
 /* the portable .exe can't replace itself: one click downloads the new one (the release page is there too) */
-async function offerPortable(version, notes) {
+async function offerPortable(version, news) {
   const direct = /^\d+\.\d+\.\d+$/.test(String(version)); /* a plain version number, or only the release page is offered */
-  const r = await ask({ kind: 'update', eyebrow: 'Update available', title: 'PromptJar ' + version + ' is here', version, current: app.getVersion(), notes,
+  const r = await ask({ kind: 'update', eyebrow: 'Update available', title: 'PromptJar ' + version + ' is here', version, current: app.getVersion(), news,
     detail: 'You have ' + app.getVersion() + '. This portable copy doesn’t update itself: download the new one and use it instead of this one.',
     buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, ...(direct ? [{ id: 'page', label: 'Release page', style: 'ghost' }, { id: 'download', label: 'Download ' + version, style: 'orange' }] : [{ id: 'page', label: 'Open download page', style: 'orange' }])] });
   if (r === 'download') shell.openExternal(portableFile(version));
@@ -151,14 +165,19 @@ async function download(info, manual) {
   await offerRestart(ready);
 }
 
-/* "Restart to update", with "See what's new" next to it (the release notes GitHub sent, or a link if there are none) */
+/* "Restart to update", with "See what's new" next to it (everything since this version, or a link to GitHub if nothing could be read) */
 async function offerRestart(r0) {
   for (;;) {
     let choice = await ask({ kind: 'ready', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version + ' is ready', detail: 'Restart to switch now, or choose Later: it installs the next time you close PromptJar.',
       buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, { id: 'news', label: 'See what’s new', style: 'ghost' }, { id: 'restart', label: 'Restart to update', style: 'orange' }] });
     if (choice === 'news') {
-      const none = !r0.notes || !r0.notes.length;
-      choice = await ask({ kind: 'update', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version, version: r0.version, current: app.getVersion(), notes: r0.notes || [],
+      if (!r0.read) { /* GitHub hasn't answered yet: say so. Closing this, or another window taking its place, ends it here. */
+        const got = await Promise.race([r0.reading.then(() => 'read'), ask({ kind: 'checking', eyebrow: 'Update ready', title: 'Getting what’s new…', detail: 'Reading the list of changes from GitHub.', buttons: [{ id: 'back', label: 'Back', style: 'ghost' }] })]);
+        if (got === 'back') continue;
+        if (got !== 'read') return;
+      }
+      const none = changelog.isEmpty(r0.news);
+      choice = await ask({ kind: 'update', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version, version: r0.version, current: app.getVersion(), news: r0.news,
         buttons: [{ id: none ? 'github' : 'back', label: none ? 'See it on GitHub' : 'Back', style: 'ghost' }, { id: 'later', label: 'Later', style: 'ghost' }, { id: 'restart', label: 'Restart to update', style: 'orange' }] });
       if (choice === 'github') { shell.openExternal(RELEASES_PAGE); continue; }
       if (choice === 'back') continue;

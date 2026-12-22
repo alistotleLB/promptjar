@@ -396,6 +396,8 @@ t('back up never writes over the library file itself', async () => {
   await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
   await a.page.waitForSelector('#toast.show.error');
   assert.match(await a.page.textContent('#toastText'), /Pick another name/);
+  /* an error has its own sign, not the tick */
+  assert.deepEqual(await a.page.$$eval('#toast svg', l => l.filter(x => getComputedStyle(x).display !== 'none').map(x => x.getAttribute('class'))), ['t-err']);
   assert.equal(fs.readFileSync(a.file, 'utf8'), before);
   kill(a.app);
 });
@@ -1050,6 +1052,16 @@ const menuClick = (a, id) => a.app.evaluate(({ Menu }, id) => Menu.getApplicatio
 const dlgText = page => page.textContent('#dlgOverlay.open .modal');
 const FAKE_NOTES = '<h2>What&#39;s new</h2><ul><li>Faster <strong>search</strong></li><li>Right-click menus on cards</li></ul><p><strong>Full Changelog</strong>: v0.3.0...v9.9.0</p>';
 
+const GENERAL = 'General performance and stability improvements.';
+/* the What's new list as the page shows it: { title, versions, items, general } */
+const newsShown = page => page.$eval('#dlgOverlay.open .whats-new', b => ({ title: b.querySelector('h3').textContent, versions: [...b.querySelectorAll('h4')].map(x => x.textContent),
+  items: [...b.querySelectorAll('li')].map(x => x.textContent), general: [...b.querySelectorAll('.general')].map(x => x.textContent) }));
+/* a made-up CHANGELOG of a newer version: 9.8.1 was a fix-only one, 9.8.0 and 9.7.0 were skipped, 0.0.2 is older than any copy */
+const FAKE_LOG = '# Changelog\n\n## 9.9.0 - 2030-03-01\n\n- Newest: a\n- ' + GENERAL + '\n\n## 9.8.1 - 2030-02-02\n\n- ' + GENERAL + '\n\n## 9.8.0 - 2030-02-01\n\n- Middle: b\n- Middle two: c\n\n## 9.7.0 - 2030-01-01\n\n'
+  + Array.from({ length: 7 }, (_, i) => '- Item ' + (i + 1) + ': a longer line that says what this one does for you\n').join('') + '\n## 0.0.2 - 2020-01-01\n\n- Old\n';
+const FAKE_LOG_SHOWN = v => ({ title: 'What’s new since ' + v, versions: ['Version 9.9.0', 'Version 9.8.0', 'Version 9.7.0'],
+  items: ['Newest: a', 'Middle: b', 'Middle two: c', ...Array.from({ length: 5 }, (_, i) => 'Item ' + (i + 1) + ': a longer line that says what this one does for you')], general: [GENERAL] });
+
 t('About is a PromptJar window: version, library, update line, licences, and it closes with Escape', async () => {
   const a = await launch();
   await menuClick(a, 'about');
@@ -1124,6 +1136,47 @@ t('update found: it downloads by itself, then Restart to update with See what is
   kill(a.app);
 });
 
+t('before updating, What is new lists every version since the installed one, also when GitHub answers late, and it scrolls', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', notes: FAKE_NOTES, autoDelay: 300, changelog: FAKE_LOG, changelogDelay: 3000 }) });
+  const ver = await a.app.evaluate(({ app }) => app.getVersion());
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  await a.page.click('[data-dlg-answer="news"]'); /* the CHANGELOG isn't here yet: a window says so, then the list takes its place */
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-checking');
+  assert.match(await dlgText(a.page), /Getting what’s new/);
+  await a.page.click('[data-dlg-answer="back"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready');
+  await a.page.click('[data-dlg-answer="news"]');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
+  assert.deepEqual(await newsShown(a.page), FAKE_LOG_SHOWN(ver));
+  /* the list scrolls by itself; the title and the buttons stay in view */
+  const box = await a.page.$eval('.whats-new-scroll', e => { e.scrollTop = 1e6; const m = e.closest('.modal'), g = e.querySelector('.general').getBoundingClientRect(), r = e.getBoundingClientRect(); return { scrolled: e.scrollTop, dialog: m.scrollHeight - m.clientHeight, end: g.bottom <= r.bottom + 1 }; });
+  assert.ok(box.scrolled > 0 && box.dialog <= 1 && box.end, JSON.stringify(box));
+  /* a low window: the whole dialog scrolls instead, and its buttons stay in view */
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 620));
+  await a.page.waitForFunction(() => innerHeight <= 700);
+  const low = await a.page.$eval('#dlgOverlay .modal', m => { m.scrollTop = 0; const b = m.querySelector('.modal-actions .btn').getBoundingClientRect(); const inView = b.top >= 0 && b.bottom <= innerHeight; m.scrollTop = 1e6; return { inView, scrolled: m.scrollTop, wide: m.scrollWidth <= m.clientWidth }; });
+  assert.ok(low.inView && low.scrolled > 0 && low.wide, JSON.stringify(low));
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+  /* closed while GitHub is still being asked: the late answer opens nothing */
+  const b = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, changelog: FAKE_LOG, changelogDelay: 3000 }) });
+  await b.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  await b.page.click('[data-dlg-answer="news"]');
+  await b.page.waitForSelector('#dlgOverlay.open .dlg-k-checking');
+  await b.page.keyboard.press('Escape');
+  await sleep(3500);
+  assert.equal(await b.page.$('#dlgOverlay.open'), null);
+  kill(b.app);
+  /* one version with 5 items and the general line: 5 items, the general line apart */
+  const five = [1, 2, 3, 4, 5].map(i => 'Item ' + i);
+  const c = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, notes: five.concat(GENERAL).map(i => '- ' + i).join('\n') }) });
+  await c.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  await c.page.click('[data-dlg-answer="news"]');
+  await c.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
+  assert.deepEqual(await newsShown(c.page), { title: 'What’s new in 9.9.0', versions: [], items: five, general: [GENERAL] });
+  kill(c.app);
+});
+
 t('a downloaded update installs when PromptJar closes after Later; Restart to update installs and opens it again', async () => {
   const start = async extra => {
     const log = path.join(tmp, 'installs' + (++n));
@@ -1191,6 +1244,20 @@ t('portable copy: the automatic check says a new version is out, with its notes,
   kill(a.app);
 });
 
+t('portable copy: What is new lists every version since this one', async () => {
+  const a = await launch(null, { PORTABLE_EXECUTABLE_DIR: tmp, PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, notes: FAKE_NOTES, changelog: FAKE_LOG, changelogDelay: 1500 }) });
+  const ver = await a.app.evaluate(({ app }) => app.getVersion());
+  await sleep(1200); /* found, but the CHANGELOG isn't here yet: checking again must not start a second round */
+  await menuClick(a, 'check-updates');
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-update', { timeout: 10000 });
+  assert.deepEqual(await newsShown(a.page), FAKE_LOG_SHOWN(ver));
+  await a.page.click('[data-dlg-answer="later"]');
+  await sleep(2500);
+  assert.equal(await a.page.$('#dlgOverlay.open'), null, 'offered once');
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
 t('the automatic check downloads quietly and then offers Restart to update', async () => {
   const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300 }) });
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
@@ -1220,7 +1287,7 @@ t('up to date and could-not-check messages are PromptJar windows too', async () 
   kill(c.app);
 });
 
-t('after an update, the first start shows the CHANGELOG once; never on a fresh install', async () => {
+t('after an update, the first start shows every version since the old one, once; About and Help open the same list again; never on a fresh install', async () => {
   const fresh = path.join(tmp, 'profile-fresh');
   const f = await launch(null, null, fresh);
   const ver = await f.app.evaluate(({ app }) => app.getVersion());
@@ -1228,19 +1295,38 @@ t('after an update, the first start shows the CHANGELOG once; never on a fresh i
   assert.equal(await f.page.$('#dlgOverlay.open'), null);
   kill(f.app);
   assert.equal(JSON.parse(fs.readFileSync(path.join(fresh, 'promptjar-settings.json'), 'utf8')).lastVersion, ver);
-  for (const before of [{ autoUpdate: true, lastVersion: '0.0.1' }, { autoUpdate: true } /* 0.3.0 had no lastVersion */]) {
+  /* what the shipped CHANGELOG says, newest first */
+  const log = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').split(/^## /m).slice(1).map(s => ({ version: s.split(' ')[0], items: s.split(/\r?\n/).filter(l => l.startsWith('- ')).map(l => l.slice(2)) }));
+  const since = v => { const newer = log.slice(0, log.findIndex(c => c.version === v)).map(c => ({ ...c, items: c.items.filter(i => i !== GENERAL) })).filter(c => c.items.length);
+    return { title: 'What’s new since ' + v, versions: newer.map(c => 'Version ' + c.version), items: newer.flatMap(c => c.items), general: [GENERAL] }; };
+  assert.ok(since('0.4.0').versions.length >= 2);
+  const own = { title: 'What’s new in ' + ver, versions: [], items: log[0].items, general: [] };
+  for (const [before, want] of [
+    [{ autoUpdate: true, lastVersion: '0.4.0' }, since('0.4.0')], /* several versions skipped */
+    [{ autoUpdate: true }, since('0.3.0')], /* 0.3.0 had no lastVersion */
+    [{ autoUpdate: true, lastVersion: log[1].version, updatedFrom: '0.2.0' }, own], /* one version; an older update is forgotten */
+    ['{ damaged', own], /* nobody knows which version it was */
+  ]) {
     const profile = fs.mkdtempSync(path.join(tmp, 'profile-after-'));
-    fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify(before));
+    fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), typeof before === 'string' ? before : JSON.stringify(before));
     const a = await launch(null, null, profile);
     await a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 });
     assert.match(await dlgText(a.page), new RegExp('Welcome to PromptJar ' + ver.replace(/\./g, '\\.')));
-    const items = await a.page.$$eval('.whats-new li', l => l.map(x => x.textContent));
-    assert.ok(items.length >= 1 && items.length <= 5, items.join(' | '));
+    assert.deepEqual(await newsShown(a.page), want);
     await a.page.click('[data-dlg-answer="ok"]');
     kill(a.app);
     const b = await launch(null, null, profile);
     await sleep(1500);
     assert.equal(await b.page.$('#dlgOverlay.open'), null);
+    await menuClick(b, 'whats-new');
+    await b.page.waitForSelector('#dlgOverlay.open .dlg-k-updated');
+    assert.deepEqual(await newsShown(b.page), want, 'the same list again from Help');
+    await b.page.keyboard.press('Escape');
+    await menuClick(b, 'about');
+    await b.page.click('#dlgOverlay.open [data-dlg-answer="news"]');
+    await b.page.waitForSelector('#dlgOverlay.open .dlg-k-updated');
+    assert.deepEqual(await newsShown(b.page), want, 'and from About');
+    assert.deepEqual(b.errors, []);
     kill(b.app);
   }
 });

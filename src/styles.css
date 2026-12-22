@@ -353,8 +353,10 @@ select{cursor:pointer}
 
 .toast{position:fixed;right:24px;bottom:24px;transform:translateY(140px);background:var(--solid);color:var(--on-solid);padding:12px 20px;border-radius:var(--r-pill);font-weight:600;display:flex;gap:8px;align-items:center;transition:transform .25s cubic-bezier(.3,1.4,.5,1);z-index:30;max-width:calc(100vw - 40px)}
 .toast.show{transform:translateY(0)}
-.toast svg{width:18px;height:18px;color:var(--toast-ok)}
-.toast.error svg{color:var(--toast-err)}
+.toast svg{width:18px;height:18px;flex:none;color:var(--toast-ok)}
+.toast .t-err{display:none;width:20px;height:20px;color:var(--toast-err)}
+.toast.error .t-ok{display:none}
+.toast.error .t-err{display:block}
 
 @media (max-width:1000px){.main{padding:22px 22px 60px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -400,6 +402,7 @@ select{cursor:pointer}
 .modal.dlg h2{font-size:30px;margin:0 0 8px}
 .modal.dlg .detail{margin:0 auto 18px;max-width:36ch;line-height:1.5}
 .modal.dlg .detail:empty{display:none}
+.modal.dlg h2:has(+ .detail:empty){margin-bottom:18px}
 .dlg-body{text-align:left}
 .dlg-body:empty{display:none}
 .dlg .modal-actions{justify-content:center}
@@ -416,12 +419,19 @@ select{cursor:pointer}
 /* What's new list */
 .whats-new{background:var(--surface);border:2px solid var(--line);border-radius:var(--r-md);padding:16px 18px 14px;margin:0 0 20px}
 .whats-new h3{font-family:var(--display);font-size:18px;font-weight:800;letter-spacing:-.01em;margin:0 0 10px}
-.whats-new ul{list-style:none;margin:0;padding:0;display:grid;gap:9px;max-height:min(260px,34vh);overflow-y:auto}
+/* a long list scrolls in here, sized so the dialog around it never needs a second scrollbar (the portable copy's has more
+ * text above the list); in a low window the whole dialog scrolls instead (below) */
+.whats-new-scroll{max-height:min(320px,100vh - 485px);overflow-y:auto;padding-right:10px}
+.detail:not(:empty) + .dlg-body > .dlg-versions + .whats-new .whats-new-scroll{max-height:min(320px,100vh - 575px)}
+.whats-new h4{font-size:14px;font-weight:700;color:var(--muted);margin:0 0 8px}
+.whats-new ul + h4{margin-top:18px}
+.whats-new ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
 .whats-new li{display:grid;grid-template-columns:14px 1fr;gap:10px;align-items:start;line-height:1.45;font-size:15px}
 .whats-new li::before{content:"";width:12px;height:12px;margin-top:5px;border-radius:4px;border:1.5px solid var(--line);background:var(--jar,var(--peach))}
 .whats-new li:nth-child(6n+1){--jar:var(--peach)}.whats-new li:nth-child(6n+2){--jar:var(--mint)}.whats-new li:nth-child(6n+3){--jar:var(--butter)}
 .whats-new li:nth-child(6n+4){--jar:var(--sky)}.whats-new li:nth-child(6n+5){--jar:var(--pink)}.whats-new li:nth-child(6n){--jar:var(--lilac)}
-.whats-new .none{margin:0;color:var(--muted);font-size:15px}
+.whats-new .none,.whats-new .general{margin:0;color:var(--muted);font-size:15px;line-height:1.45}
+.whats-new ul + .general{margin-top:16px;padding-top:12px;border-top:1px solid var(--divider)}
 
 /* download progress */
 .dlg-progress{display:grid;gap:8px;margin:0 0 20px}
@@ -458,7 +468,8 @@ select{cursor:pointer}
 @media (prefers-reduced-motion:reduce){.dlg-spin,.dlg-pop{animation:none}}
 @media (max-height:700px){.dlg-art svg{width:72px;height:72px}.modal.dlg{padding-top:22px}.about-mark{font-size:34px}}
 .about-head{text-align:center}
-@media (max-height:700px){.whats-new ul{max-height:none;overflow:visible}}
+@media (max-height:700px){.whats-new-scroll{max-height:none;overflow:visible}}
+@media (max-height:780px){.detail:not(:empty) + .dlg-body > .dlg-versions + .whats-new .whats-new-scroll{max-height:none;overflow:visible}}
 
 /* dark theme: one cream focus ring with a thin dark gap, everywhere. Last in the file so the components' own
  * 3px focus rules above don't win. */

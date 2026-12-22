@@ -36,7 +36,7 @@ let shutdownAt = 0; /* when Windows last said it is shutting down: no time to in
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
 let settings = { autoUpdate: true, theme: 'system' };
 let hadSettings = false; /* false on a fresh install: no What's new then */
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; if (s && s.tourSeen === true) settings.tourSeen = true; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ } }
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; if (s && typeof s.updatedFrom === 'string') settings.updatedFrom = s.updatedFrom; if (s && s.tourSeen === true) settings.tourSeen = true; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ if (hadSettings) settings.lastVersion = 'unknown'; } }
 function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); } catch (e) { console.error('PromptJar: settings', e); } }
 
 function plainError(e) {
@@ -83,11 +83,11 @@ function showAbout() {
   pageDialog({ kind: 'about', title: 'PromptJar', version: app.getVersion(), path: DATA_FILE, update: st, autoUpdate: settings.autoUpdate, buttons })
     .then(r => { if (r === 'check') updater.checkNow(true); else if (r === 'restart') updater.restart(); else if (r === 'news') showWhatsNew(false, true).then(x => { if (x === 'back') showAbout(); }); });
 }
-/* What's new in this version, from CHANGELOG.md (shipped inside the app, works offline) */
+/* What's new since the version the user came from, from CHANGELOG.md (shipped inside the app, works offline) */
 function showWhatsNew(afterUpdate, fromAbout) {
-  const v = app.getVersion();
+  const v = app.getVersion(), news = changelog.readNews(settings.updatedFrom, v);
   return pageDialog({ kind: 'updated', eyebrow: afterUpdate ? 'Updated' : 'What’s new', title: afterUpdate ? 'Welcome to PromptJar ' + v : 'PromptJar ' + v,
-    detail: afterUpdate ? 'Here’s what’s new in this version.' : '', version: v, notes: changelog.read(v),
+    detail: afterUpdate && !news.since ? 'Here’s what’s new in this version.' : '', news,
     buttons: afterUpdate ? [{ id: 'ok', label: 'Let’s go', style: 'orange' }] : [...(fromAbout ? [{ id: 'back', label: 'Back', style: 'ghost' }] : []), { id: 'ok', label: 'Done', style: 'ink' }] });
 }
 /* the first start of a newer version shows its What's new once. Never on a fresh install (no settings file yet).
@@ -97,7 +97,10 @@ function noteVersion() {
   const v = app.getVersion(), last = settings.lastVersion;
   whatsNewDue = hadSettings && (!last || changelog.compare(v, last) > 0);
   tourDue = !hadSettings;
-  if (last !== v) { settings.lastVersion = v; saveSettings(); }
+  if (last === v) return;
+  /* kept until the next update, so About and Help open the same list again */
+  if (whatsNewDue) settings.updatedFrom = last || '0.3.0'; else delete settings.updatedFrom;
+  settings.lastVersion = v; saveSettings();
 }
 /* the first-run tour: once on a fresh install (no settings file yet), never after an update. Help > Take the tour and
  * About replay it. PROMPTJAR_TEST_NO_TOUR=1 keeps it out of test runs that aren't about it (source runs only). */

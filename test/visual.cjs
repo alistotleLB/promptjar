@@ -32,6 +32,13 @@ async function launch({ env, settings, size, dark, locked } = {}) {
   return { app, page, errors };
 }
 const about = async a => { await menuClick(a, 'about'); await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about'); };
+/* a newer version's CHANGELOG with several skipped versions: the longest list a user is likely to see */
+const FAKE_LOG = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').replace(/^## 0\.(\d)\./gm, '## 9.$1.');
+const UPDATE_LONG = { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.5.1', changelog: FAKE_LOG, autoDelay: 300 }) };
+const news = async a => { await ready(a); await a.page.click('[data-dlg-answer="news"]'); await a.page.waitForSelector('.dlg-k-update'); };
+const updated = async a => a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 });
+const toEnd = async a => a.page.evaluate(() => { document.querySelector('.whats-new-scroll').scrollTop = 1e6; document.querySelector('#dlgOverlay .modal').scrollTop = 1e6; });
+const refused = async a => { await a.page.click('#dataBtn'); await a.page.click('#backupBtn'); await a.page.waitForSelector('#toast.show.error'); };
 const UPDATE = { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '0.5.0', notes: FAKE_NOTES, autoDelay: 300 }) };
 const ready = async a => a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
 
@@ -58,8 +65,8 @@ const SCREENS = [
   ['03', 'about-licences', {}, async a => { await about(a); await a.page.click('[data-dlg-lic]'); }],
   ['04', 'about-dark', { dark: true }, about],
   ['05', 'update-ready', { env: UPDATE }, ready],
-  ['06', 'update-whats-new', { env: UPDATE }, async a => { await ready(a); await a.page.click('[data-dlg-answer="news"]'); await a.page.waitForSelector('.dlg-k-update'); }],
-  ['07', 'after-update', { settings: { lastVersion: '0.3.0' } }, async a => a.page.waitForSelector('#dlgOverlay.open .dlg-k-updated', { timeout: 5000 })],
+  ['06', 'update-whats-new', { env: UPDATE }, news],
+  ['07', 'after-update', { settings: { lastVersion: '0.3.0' } }, updated],
   ['09', 'main-dark', { dark: true }, async () => {}],
   ['10', 'panel-dark', { dark: true }, async a => { await a.page.click('[data-open="starter-1"]'); }],
   ['11', 'panel-light', {}, async a => { await a.page.click('[data-open="starter-2"]'); }],
@@ -69,7 +76,23 @@ const SCREENS = [
   ['15', 'data-menu-dark', { dark: true }, async a => { await a.page.click('#dataBtn'); }],
   ['16', 'restoring', {}, restoring],
   ['17', 'restoring-dark', { dark: true }, restoring],
-  ['18', 'backup-refused', { locked: true }, async a => { await a.page.click('#dataBtn'); await a.page.click('#backupBtn'); await a.page.waitForSelector('#toast.show.error'); }],
+  ['18', 'backup-refused', { locked: true }, refused],
+  ['20', 'backup-refused-dark', { locked: true, dark: true }, refused],
+  ['21', 'backup-refused-small', { locked: true, size: [900, 600] }, refused],
+  ['22', 'toast-ok', {}, async a => { await a.page.click('[data-star]'); await a.page.waitForSelector('#toast.show'); }],
+  ['23', 'after-update-dark', { dark: true, settings: { lastVersion: '0.3.0' } }, updated],
+  ['24', 'after-update-end', { settings: { lastVersion: '0.3.0' } }, async a => { await updated(a); await toEnd(a); }],
+  ['25', 'after-update-small', { size: [900, 600], settings: { lastVersion: '0.3.0' } }, updated],
+  ['26', 'after-update-one-version', { settings: { lastVersion: '0.5.0' } }, updated],
+  ['27', 'update-whats-new-long', { env: UPDATE_LONG }, news],
+  ['28', 'update-whats-new-long-dark', { dark: true, env: UPDATE_LONG }, news],
+  ['29', 'update-whats-new-long-small', { size: [900, 600], env: UPDATE_LONG }, news],
+  ['30', 'update-whats-new-long-small-end', { dark: true, size: [900, 600], env: UPDATE_LONG }, async a => { await news(a); await toEnd(a); }],
+  ['32', 'update-whats-new-long-medium', { size: [1100, 705], env: UPDATE_LONG }, news],
+  ['33', 'portable-whats-new-medium', { size: [1100, 785], env: { ...UPDATE_LONG, PORTABLE_EXECUTABLE_DIR: tmp } }, async a => a.page.waitForSelector('.dlg-k-update', { timeout: 10000 })],
+  ['34', 'whats-new-loading', { env: { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.5.1', autoDelay: 300, changelog: FAKE_LOG, changelogDelay: 7000 }) } }, async a => { await ready(a); await a.page.click('[data-dlg-answer="news"]'); await a.page.waitForSelector('.dlg-k-checking'); }],
+  ['35', 'whats-new-one-version-full', { dark: true, env: { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.5.0', autoDelay: 300, notes: fs.readFileSync(path.join(ROOT, 'docs', 'RELEASE-NOTES-0.5.0.md'), 'utf8') }) } }, news],
+  ['31', 'portable-whats-new', { env: { ...UPDATE_LONG, PORTABLE_EXECUTABLE_DIR: tmp } }, async a => a.page.waitForSelector('.dlg-k-update', { timeout: 10000 })],
   ['19', 'restore-question', {}, restoreQuestion],
   ['08', 'small-about-downloading', { size: [960, 620], env: { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '0.5.0', autoDelay: 600000 }) } },
     async a => { await about(a); await a.page.click('[data-dlg-answer="check"]'); await a.page.waitForSelector('.dlg-k-downloading'); await a.page.click('[data-dlg-answer="hide"]'); await about(a); }],
