@@ -305,6 +305,8 @@ body.loading .app{visibility:hidden}
 .modal h2{font-family:var(--display);font-weight:800;font-size:32px;letter-spacing:-.03em;line-height:1.05;margin:8px 0 0;overflow-wrap:anywhere}
 .modal.narrow h2{font-size:26px;margin:0}
 .modal .detail{margin:0 0 20px;color:var(--muted)}
+#askDetail{margin-top:8px}
+.modal .detail:has(+ .modal-actions[hidden]){margin-bottom:0}
 .modal .desc{margin:8px 0 0;color:var(--muted);font-size:17px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .field .optional{font-weight:400;color:var(--muted)}
 .field textarea.short{min-height:0;height:76px}
@@ -335,6 +337,7 @@ select{cursor:pointer}
 .pick span svg{width:20px;height:20px}
 .pick input:checked+span{border-color:var(--text);box-shadow:0 0 0 2px var(--modal-bg),0 0 0 4px var(--text)}
 .pick input:focus-visible+span{outline:3px solid var(--orange);outline-offset:4px}
+.modal:focus{outline:0} /* the "please wait" window itself holds the focus: it has no buttons */
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;align-items:center}
 /* the dialog's own buttons stay in view while the content above them scrolls */
 .modal > .modal-actions:last-child{position:sticky;bottom:-28px;margin:0 -28px -28px;padding:14px 28px 28px;background:var(--modal-bg);border-top:1px solid var(--divider);z-index:2}

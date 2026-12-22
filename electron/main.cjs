@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell, protocol, cli
 const theme = require('./theme.cjs');
 const { devEnv } = require('./devonly.cjs');
 const APP_PAGE = 'https://github.com/alistotleLB/promptjar';
-const quiet = require('./quiet.cjs'); /* test runs only: windows never come in front or take focus (see quiet.cjs) */
+const quiet = require('./quiet.cjs'); /* test runs only: windows open behind the others and never take focus (see quiet.cjs) */
 const fs = require('fs');
 const path = require('path');
 const store = require('./store.cjs');
@@ -30,6 +30,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'pjimg', privileges: { standard:
 let win = null;
 let closeAllowed = false;
 let closeTimer = null;
+let shutdownAt = 0; /* when Windows last said it is shutting down: no time to install an update then (it can still be called off, so this wears off) */
 
 /* ---------- small settings file (update preference) ---------- */
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
@@ -166,11 +167,14 @@ ipcMain.handle('pj:keep-copy', async () => {
 });
 
 ipcMain.handle('pj:export', async (e, library) => {
+  /* the page has only an empty stand-in then: a backup of it would look fine and hold nothing */
+  if (loadFailed) return { ok: false, error: 'Your prompts file couldn’t be opened, so there is nothing to back up yet.' };
   try {
     const clean = store.normalizeLibrary(library);
     if (!clean) return { ok: false, error: 'Nothing to back up.' };
     const r = await dialog.showSaveDialog(win, { title: 'Back up your prompts', defaultPath: path.join(app.getPath('documents'), 'PromptJar backup ' + today() + '.json'), filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    if (path.resolve(r.filePath).toLowerCase() === path.resolve(DATA_FILE).toLowerCase()) return { ok: false, error: 'That is the file PromptJar works in. Pick another name or folder for the backup.' };
     /* a backup is complete: it carries the website pictures too (library.json itself never does) */
     const names = new Set();
     for (const s of clean.sites) { if (s.icon) names.add(s.icon); if (s.image) names.add(s.image); }
@@ -262,11 +266,11 @@ ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
 ipcMain.on('pj:about', e => { if (win && e.sender === win.webContents) showAbout(); }); /* the sidebar's About button */
 ipcMain.on('pj:open-app-page', () => { shell.openExternal(APP_PAGE); }); /* About: PromptJar's GitHub page, a fixed address */
 ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
-ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; });
+ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; updater.closeCancelled(); });
 /* the page heard the close request and is saving: don't force-close while it works */
 ipcMain.on('pj:flush-ack', () => { clearTimeout(closeTimer); closeTimer = null; });
 ipcMain.on('pj:version-sync', e => { e.returnValue = app.getVersion(); });
-ipcMain.on('pj:test-sync', e => { e.returnValue = quiet.on; }); /* the desktop tests' read-only window.__pj exists only in quiet test runs */
+ipcMain.on('pj:test-sync', e => { e.returnValue = quiet.test; }); /* the desktop tests' read-only window.__pj exists only in test runs */
 /* right-click menu for a card or jar: the page sends plain labels and ids, main shows a native menu and answers with the id picked */
 function menuItems(list, depth) {
   if (!Array.isArray(list)) return [];
@@ -332,7 +336,7 @@ function hardenSession(ses) {
 /* the window opens where and how big it was last time, if that spot is still on a screen */
 function savedBounds() {
   const b = settings.bounds;
-  if (quiet.on || !b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return { width: 1280, height: 820 };
+  if (quiet.test || !b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return { width: 1280, height: 820 };
   /* use the screen the window was on (or the main one), keep the size within it, and put the window fully on it */
   const a = screen.getDisplayMatching({ x: b.x, y: b.y, width: Math.max(1, b.width), height: Math.max(1, b.height) }).workArea;
   const width = Math.min(Math.max(900, b.width), a.width), height = Math.min(Math.max(600, b.height), a.height);
@@ -340,7 +344,7 @@ function savedBounds() {
   return { x, y, width, height };
 }
 function rememberBounds() {
-  if (quiet.on || !win || win.isDestroyed() || win.isMinimized()) return;
+  if (quiet.test || !win || win.isDestroyed() || win.isMinimized()) return;
   settings.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() };
   saveSettings();
 }
@@ -350,10 +354,10 @@ function createWindow() {
     /* no title bar: the page runs to the top and Windows draws its three window buttons over the top-right corner.
        The app menu stays set (its shortcuts and the tests use it); its commands are on the page (Data, About, theme). */
     titleBarStyle: 'hidden', titleBarOverlay: barOverlay(),
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true, ...quiet.web() },
   });
   const wc = win.webContents;
-  win.once('ready-to-show', () => { if (!quiet.on && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
+  win.once('ready-to-show', () => { if (!quiet.test && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
   wc.on('did-start-loading', () => { pageReady = false; dropDialogs(); pendingImages = null; });
   wc.on('did-finish-load', () => { pageReady = true; flushQueuedDialog(); showWhatsNewOnce(); });
   wc.on('render-process-gone', () => { pageReady = false; dropDialogs(); });
@@ -379,8 +383,8 @@ function createWindow() {
     closeTimer = setTimeout(() => { closeAllowed = true; if (win && !win.isDestroyed()) win.close(); }, 2000);
   });
   /* Windows is shutting down or logging off: save right away (there may be no time to ask) */
-  win.on('query-session-end', () => send('pj:flush', 'now'));
-  win.on('session-end', () => send('pj:flush', 'now'));
+  win.on('query-session-end', () => { shutdownAt = Date.now(); send('pj:flush', 'now'); });
+  win.on('session-end', () => { shutdownAt = Date.now(); send('pj:flush', 'now'); });
   win.on('closed', () => { win = null; pageReady = false; dropDialogs(); });
   win.loadFile(PAGE);
 }
@@ -397,5 +401,5 @@ else {
     updater.scheduleAutoCheck();
   });
   /* wait for any save still running before quitting */
-  app.on('window-all-closed', () => { store.idle().then(() => { if (updater.installRequested()) updater.install(); else app.quit(); }); });
+  app.on('window-all-closed', () => { store.idle().then(() => { if (updater.installRequested() && Date.now() - shutdownAt > 60000) updater.install(); else app.quit(); }); });
 }

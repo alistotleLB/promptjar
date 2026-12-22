@@ -288,6 +288,47 @@ test('leftover temp files from a crash are removed; kept copies stop at 10', asy
 
 test('prompts up to 200,000 characters are kept whole', () => {
   const lib = store.defaultLibrary();
-  lib.prompts[0].text = 'x'.repeat(150000);
-  assert.equal(store.normalizeLibrary(lib).prompts[0].text.length, 150000);
+  lib.prompts[0].text = 'x'.repeat(199999) + 'y';
+  assert.equal(store.normalizeLibrary(lib).prompts[0].text, lib.prompts[0].text);
+});
+
+/* ---------- test review 2026-12-22 ---------- */
+test('a backup’s website pictures never end up in the library file, and a file that already has them is cleaned', async () => {
+  const f = tmpFile();
+  const withPics = { ...mine('Restored'), siteImages: { 'abcdef123456.png': 'A'.repeat(50000) } };
+  await store.saveLibrary(f, withPics); /* what a restore does with the backup */
+  assert.ok(!('siteImages' in JSON.parse(fs.readFileSync(f, 'utf8'))));
+  fs.writeFileSync(f, JSON.stringify(withPics)); /* a file saved by 0.4.1 or 0.5.0 after a restore */
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(notice, null, 'nothing was lost, so nothing to tell');
+  await store.saveLibrary(f, library);
+  const saved = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.ok(!('siteImages' in saved));
+  assert.equal(saved.prompts[0].title, 'Restored');
+});
+
+test('a save that fails while writing, flushing or renaming leaves the old file whole, and the next save works', async () => {
+  const real = { open: fs.promises.open, rename: fs.promises.rename };
+  const fail = () => { throw Object.assign(new Error('disk trouble'), { code: 'EIO' }); };
+  for (const step of ['write', 'flush', 'rename']) {
+    const f = tmpFile(), isMain = p => String(p).startsWith(f + '.tmp-'); /* the library's own temp file, not the .bak's or the snapshot's */
+    await store.saveLibrary(f, mine('Good'));
+    const before = fs.readFileSync(f, 'utf8');
+    let hit = 0;
+    try {
+      fs.promises.open = async (p, ...a) => {
+        const h = await real.open(p, ...a);
+        if (isMain(p) && step === 'write') h.writeFile = async () => { hit++; await h.write('{ half'); fail(); };
+        if (isMain(p) && step === 'flush') h.sync = async () => { hit++; fail(); };
+        return h;
+      };
+      fs.promises.rename = async (a, b) => { if (isMain(a) && step === 'rename') { hit++; fail(); } return real.rename(a, b); };
+      await assert.rejects(store.saveLibrary(f, mine('Never lands')), /disk trouble/, step);
+    } finally { Object.assign(fs.promises, real); }
+    assert.equal(hit, 1, step + ' was reached');
+    assert.equal(fs.readFileSync(f, 'utf8'), before, step + ': the old file is untouched');
+    assert.deepEqual(fs.readdirSync(dirOf(f)).filter(n => n.includes('.tmp-')), [], step + ': no temp file left');
+    await store.saveLibrary(f, mine('Next'));
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).prompts[0].title, 'Next', step + ': the next save lands');
+  }
 });

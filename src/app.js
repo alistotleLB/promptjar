@@ -105,8 +105,14 @@ window.addEventListener('blur', () => { if (saveTimer) saveNow(); });
 
 let flushing = false;
 api.onFlush(async mode => {
-  if (saveTimer) saveNow();
-  await saving;
+  /* closing waits for a running restore, and for anything changed while the last save was still being written */
+  let last;
+  do {
+    if (saveTimer) saveNow();
+    last = saving;
+    await last;
+    if (mode === 'close' && restoring) await restoring.catch(() => {});
+  } while (mode === 'close' && (saveTimer || restoring || saving !== last));
   if (mode !== 'close' || flushing) return;
   flushing = true;
   try {
@@ -376,6 +382,7 @@ function keepEditing() {
   discardBack = null;
 }
 function closeOverlays() {
+  if (restoring) return; /* the "please wait" window stays until the work is done */
   formSnap = null; discardBack = null;
   if (dlg && $('#dlgOverlay').classList.contains('open')) answerDlg(null); /* closed with Escape, the X or a click outside */
   $$('.overlay.open').forEach(o => o.classList.remove('open'));
@@ -399,7 +406,7 @@ function ask(title, detail, yesLabel, danger, noLabel) {
   $('#askDetail').textContent = detail;
   $('#askYes').textContent = yesLabel || 'OK';
   $('#askNo').textContent = noLabel || 'Cancel';
-  $('#askNo').hidden = noLabel === false;
+  $('#askNo').hidden = noLabel === false; $('#askActions').hidden = false;
   $('#askYes').className = 'btn ' + (danger ? 'btn-danger' : 'btn-orange');
   openOverlay('#askOverlay', noLabel === false ? '#askYes' : '#askNo');
   return new Promise(res => { askResolve = res; });
@@ -689,31 +696,48 @@ async function backup() {
   else if (!r.canceled) toast('Couldn’t back up. ' + (r.error || ''), true);
 }
 async function restore() {
-  const r = await api.importBackup();
+  if (restoring) return;
+  /* a big backup takes a moment to read after it was picked: a prompt typed meanwhile would be covered by the question below */
+  const r = await whileWaiting('Opening your backup…', 'This can take a moment for a big file.', () => api.importBackup());
   if (r.canceled) return;
   if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK', false, false); return; }
   const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
   const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.`, 'Replace library', true);
   if (!yes) { api.restoreCancel(); return; }
+  fillHold = true; /* the fill-in must not write into the library being replaced */
+  let done = null;
+  /* nothing can be added or changed until it is done: it would be in neither the restored library nor the copy */
+  try { done = await whileWaiting('Restoring your library…', 'This can take a moment if the backup has many website pictures.', () => restoreNow(r, count)); }
+  catch (e) { done = () => ask('That didn’t work', 'The restore stopped (' + e + ').', 'OK', false, false); }
+  finally { fillHold = false; runFillQueue(); }
+  if (done) await done();
+}
+/* the question window as "please wait": no buttons, and closeOverlays leaves it alone while `restoring` is set */
+let restoring = null;
+async function whileWaiting(title, detail, work) {
+  $('#askTitle').textContent = title;
+  $('#askDetail').textContent = detail;
+  $('#askActions').hidden = true;
+  openOverlay('#askOverlay');
+  $('#askOverlay .modal').focus();
+  restoring = work();
+  try { return await restoring; } finally { restoring = null; closeOverlays(); }
+}
+/* -> what to tell the user once the "please wait" window is gone */
+async function restoreNow(r, count) {
   if (saveTimer) saveNow();
   await saving;
   /* the copy kept first is the file on disk: if the latest changes never reached it, restoring would lose them */
-  if (saveFailed) { api.restoreCancel(); await ask('Nothing was replaced', 'Your latest changes aren’t saved yet (' + lastError + '), so a restore would lose them. Use Back up to keep them somewhere else, or try again once PromptJar says “Saved on this computer”.', 'OK', false, false); return; }
-  fillHold = true; /* the fill-in must not write into the library being replaced */
-  try { await restoreNow(r); } finally { fillHold = false; runFillQueue(); }
-}
-async function restoreNow(r) {
-  const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
-  await saving;
+  if (saveFailed) { api.restoreCancel(); return () => ask('Nothing was replaced', 'Your latest changes aren’t saved yet (' + lastError + '), so a restore would lose them. Use Back up to keep them somewhere else, or try again once PromptJar says “Saved on this computer”.', 'OK', false, false); }
   const kept = await api.keepCopy();
-  if (!kept.ok) { api.restoreCancel(); await ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); return; }
+  if (!kept.ok) { api.restoreCancel(); return () => ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); }
   const pics = r.imagesToken ? await api.restoreImages(r.imagesToken) : { failed: 0 }; /* only adds pictures, never deletes */
   closePanel(false);
   lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
   render(); await saveNow();
-  if (saveFailed) return; /* "Couldn't save" is already on screen, and PromptJar keeps trying */
+  if (saveFailed) return null; /* "Couldn't save" is already on screen, and PromptJar keeps trying */
   const lost = pics && pics.failed ? `. ${plural(pics.failed, 'website picture')} couldn’t be put back` : '';
-  toast(`Restored ${count(lib)}. Your old library is in ${kept.name}${lost}`, !!lost);
+  return () => toast(`Restored ${count(lib)}. Your old library is in ${kept.name}${lost}`, !!lost);
 }
 
 /* ---------- gits ---------- */
@@ -1471,6 +1495,6 @@ async function openCardMenu(card, jr) {
   document.body.classList.remove('loading');
   runFillQueue(); /* finish a bookmark import that was still filling in when PromptJar closed */
   if (!readOnly && await api.tourDue()) startTour(); /* a fresh install: show the way around once */
-  if (api.testRun) window.__pj = { get lib() { return lib; } }; /* read-only view for the desktop tests (quiet test runs only) */
+  if (api.testRun) window.__pj = { get lib() { return lib; } }; /* read-only view for the desktop tests (test runs only) */
 })();
 })();

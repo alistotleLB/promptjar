@@ -1,5 +1,6 @@
 /* Desktop checks: launch the real Electron app (electron .) with a temp data folder and click through it.
- * Run: npm run test:desktop. Pattern from ShotRef's test/desktop.cjs. */
+ * Its windows are real and visible but open behind all others without taking focus (electron/quiet.cjs); setting
+ * PROMPTJAR_TEST_QUIET=1 yourself hides them instead. Run: npm run test:desktop. Pattern from ShotRef's test/desktop.cjs. */
 const { _electron: electron } = require('playwright-core');
 const path = require('path');
 const fs = require('fs');
@@ -32,7 +33,7 @@ let n = 0;
 async function launch(dataDir, env, profile) {
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
   await ghReady;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + (profile || path.join(tmp, 'profile' + (++n)))], cwd: ROOT, env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + (profile || path.join(tmp, 'profile' + (++n)))], cwd: ROOT, env: { PROMPTJAR_TEST_BEHIND: '1', ...process.env, PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
   apps.push(app);
   const page = await app.firstWindow();
   const errors = [];
@@ -47,7 +48,7 @@ const kill = a => killTree(a.process().pid);
 async function closeNormally(app) {
   const exited = new Promise(r => app.process().once('exit', r));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  await Promise.race([exited, sleep(6000)]);
+  assert.ok(await Promise.race([exited.then(() => true), sleep(12000).then(() => false)]), 'PromptJar is still running after its window was closed');
 }
 const readLib = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const waitSaved = async (file, test) => { for (let i = 0; i < 40; i++) { try { if (test(readLib(file))) return; } catch (e) { /* mid-write */ } await sleep(100); } throw new Error('save did not land'); };
@@ -122,6 +123,70 @@ async function fillAndCopy(a) {
   await a.page.click('[data-view="recent"]');
   assert.equal(await a.page.locator('.card').count(), 1);
 }
+
+t('copy from a card: the whole prompt goes to the clipboard, and only that prompt counts as used', async () => {
+  const a = await launch();
+  const text = 'First line, no blanks.\n\n' + 'A long prompt body. '.repeat(60) + '\nThe very last line.'; /* longer than the card's preview */
+  for (const [name, body] of [['Plain one', text], ['Plain two', 'Another prompt.']]) {
+    await pick(a.page, 'prompt');
+    await a.page.fill('#eName', name); await a.page.fill('#eText', body);
+    await a.page.click('#eSave');
+  }
+  const id = await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.title === 'Plain one').id);
+  await withClipboard(a, 'something else', async () => {
+    await a.page.click('[data-copy="' + id + '"]');
+    await a.page.waitForFunction(() => /Copied to your clipboard/.test(document.querySelector('#toastText').textContent));
+    assert.equal((await a.app.evaluate(({ clipboard }) => clipboard.readText())).replace(/\r\n/g, '\n'), text);
+  });
+  await waitSaved(a.file, l => l.prompts.find(p => p.id === id).lastUsed > 0);
+  assert.deepEqual(readLib(a.file).prompts.filter(p => p.lastUsed).map(p => p.title), ['Plain one']);
+  await a.page.click('[data-view="recent"]');
+  assert.deepEqual(await a.page.$$eval('#grid .card h3', h => h.map(x => x.textContent)), ['Plain one']);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('editing a prompt’s text keeps every character, up to the 200,000 limit, after a restart too', async () => {
+  const a = await launch();
+  const top = '  Two spaces first\n\n\tA tab, “quotes”, عربي, 日本語, 🎬 and {topic}\n';
+  const text = top + 'x'.repeat(200000 - top.length - 2) + '\n ';
+  assert.equal(text.length, 200000);
+  await a.page.click('[data-open="starter-1"]');
+  await a.page.click('#vEdit');
+  await a.page.fill('#eText', text);
+  await a.page.click('#eSave');
+  await waitSaved(a.file, l => l.prompts.find(p => p.id === 'starter-1').text.length === 200000);
+  assert.ok(readLib(a.file).prompts.find(p => p.id === 'starter-1').text === text, 'saved exactly as typed');
+  assert.equal(readLib(a.file).prompts.length, 11, 'changed, not added');
+  await closeNormally(a.app);
+  const b = await launch(a.dataDir);
+  await b.page.click('[data-open="starter-1"]');
+  await b.page.click('#vEdit');
+  assert.ok(await b.page.inputValue('#eText') === text, 'the same after a restart');
+  kill(b.app);
+});
+
+t('search looks inside the prompt text and at jar names, from every section, title matches first', async () => {
+  const dataDir = path.join(tmp, 'search-inside');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const lib = require('../electron/store.cjs').defaultLibrary(), now = Date.now();
+  lib.jars.push({ id: 'zebra-jar', name: 'Zebra ideas', color: 'mint', icon: 'pen' });
+  lib.prompts = [
+    { id: 'in-title', jarId: 'writing', title: 'Zebra facts', text: 'plain', created: now - 3e6 },
+    { id: 'in-jar', jarId: 'zebra-jar', title: 'Something', text: 'plain', created: now - 2e6 },
+    { id: 'in-text', jarId: 'writing', title: 'Newest', text: 'a'.repeat(900) + ' a zebra far below the preview', created: now - 1e6 },
+    { id: 'none', jarId: 'writing', title: 'Not this', text: 'plain', created: now },
+  ];
+  fs.writeFileSync(path.join(dataDir, 'library.json'), JSON.stringify(lib));
+  const a = await launch(dataDir);
+  for (const s of ['prompts', 'sites']) {
+    await a.page.click('[data-section="' + s + '"]');
+    await a.page.fill('#q', 'ZEBRA');
+    assert.deepEqual(await a.page.$$eval('#grid .card', c => c.map(x => x.dataset.key)), ['p:in-title', 'p:in-text', 'p:in-jar'], s);
+  }
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
 
 t('search filters and shows the empty state', async () => {
   const a = await launch();
@@ -226,6 +291,130 @@ t('restore from a good backup replaces the prompts after asking', async () => {
   kill(a.app);
 });
 
+/* a valid backup of two prompts, ready to be picked in the Restore window */
+async function twoPromptBackup(a, extra) {
+  const f = path.join(a.dataDir, 'two.json'), lib = readLib(a.file);
+  fs.writeFileSync(f, JSON.stringify({ ...lib, prompts: lib.prompts.slice(0, 2), ...extra }));
+  await a.app.evaluate(({ dialog }, o) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [o] }); }, f);
+}
+const askRestore = async a => { await a.page.click('#dataBtn'); await a.page.click('#restoreBtn'); await a.page.waitForSelector('#askOverlay.open'); };
+const PIC = 'abcdef1234567890.png';
+
+t('restore: Cancel changes nothing', async () => {
+  const a = await launch();
+  await twoPromptBackup(a, { siteImages: { [PIC]: makePng(8, 8, [1, 2, 3]).toString('base64') } });
+  const before = fs.readFileSync(a.file, 'utf8');
+  await askRestore(a);
+  await a.page.click('#askNo');
+  await sleep(600);
+  assert.equal(await a.page.locator('.card').count(), 11);
+  assert.equal(fs.readFileSync(a.file, 'utf8'), before);
+  assert.ok(!fs.existsSync(path.join(a.dataDir, 'site-images', PIC)), 'no picture was put back');
+  assert.deepEqual(fs.readdirSync(a.dataDir).filter(f => f.startsWith('library.before-restore-')), []);
+  kill(a.app);
+});
+
+t('restore: without a safety copy of the current library, nothing is replaced', async () => {
+  const a = await launch();
+  await twoPromptBackup(a, { siteImages: { [PIC]: makePng(8, 8, [1, 2, 3]).toString('base64') } });
+  await askRestore(a);
+  fs.renameSync(a.file, a.file + '.moved'); /* everything is saved, but there is no file to copy: the safety copy fails */
+  await a.page.click('#askYes');
+  await a.page.waitForFunction(() => /Nothing was replaced/.test(document.querySelector('#askTitle').textContent));
+  assert.match(await a.page.textContent('#askDetail'), /couldn’t keep a copy/);
+  await a.page.click('#askYes');
+  assert.equal(await a.page.locator('.card').count(), 11);
+  assert.ok(!fs.existsSync(path.join(a.dataDir, 'site-images', PIC)), 'no picture was put back');
+  await a.page.click('[data-star="starter-2"]');
+  await waitSaved(a.file, l => l.prompts.length === 11 && l.prompts.find(p => p.id === 'starter-2').fav); /* and saving goes on as before */
+  kill(a.app);
+});
+
+t('restore: while it runs nothing can be added or changed, and closing waits for it', async () => {
+  const slow = async a => {
+    await twoPromptBackup(a);
+    await slowDown(a, 'pj:restore-images', 2500); /* many pictures: putting them back takes a while */
+    await askRestore(a);
+    await a.page.click('#askYes');
+  };
+  const a = await launch();
+  await slow(a);
+  await a.page.waitForFunction(() => /Restoring/.test(document.querySelector('#askOverlay.open #askTitle').textContent));
+  assert.equal(await a.page.locator('#askOverlay button:visible').count(), 0, 'nothing to press while it works');
+  await a.page.keyboard.press('Escape');
+  await a.page.mouse.click(5, 5); /* the dimmed area */
+  await a.page.keyboard.press('Control+n');
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:menu', 'add-menu'));
+  await sleep(300);
+  assert.ok(await a.page.locator('#askOverlay.open').count(), 'it stays until the restore is done');
+  assert.ok(await a.page.locator('#addMenu').isHidden());
+  assert.equal(await a.page.evaluate(() => document.querySelector('.app').inert), true);
+  await a.page.waitForFunction(() => window.__pj.lib.prompts.length === 2 && !document.querySelector('.overlay.open'));
+  await pick(a.page, 'prompt'); /* and then everything works again */
+  await a.page.fill('#eName', 'After the restore'); await a.page.fill('#eText', 'x'); await a.page.click('#eSave');
+  await waitSaved(a.file, l => l.prompts.length === 3);
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+  const b = await launch();
+  await slow(b);
+  await sleep(300);
+  await closeNormally(b.app);
+  assert.equal(readLib(b.file).prompts.length, 2, 'the restore finished before the window closed');
+  const kept = fs.readdirSync(b.dataDir).find(f => f.startsWith('library.before-restore-'));
+  assert.equal(readLib(path.join(b.dataDir, kept)).prompts.length, 11);
+});
+
+t('restore: while a big backup is being read, no form can open under the question that follows', async () => {
+  const a = await launch();
+  await twoPromptBackup(a);
+  await slowDown(a, 'pj:import', 1500);
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+  await a.page.waitForFunction(() => /Opening your backup/.test(document.querySelector('#askTitle').textContent));
+  await a.page.keyboard.press('Escape');
+  await a.page.keyboard.press('Control+n');
+  assert.ok(await a.page.locator('#addMenu').isHidden());
+  await a.page.waitForFunction(() => /Replace your library/.test(document.querySelector('#askTitle').textContent));
+  await a.page.click('#askNo');
+  await a.page.waitForFunction(() => !document.querySelector('.overlay.open'));
+  assert.equal(await a.page.evaluate(() => document.querySelector('.app').inert), false);
+  assert.equal(await a.page.locator('.card').count(), 11);
+  /* closing the file window without picking anything leaves no "please wait" behind */
+  await a.app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }); });
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+  await sleep(1800);
+  assert.equal(await a.page.locator('.overlay.open').count(), 0);
+  await pick(a.page, 'prompt');
+  assert.ok(await a.page.locator('#editOverlay.open').count());
+  assert.deepEqual(a.errors, []);
+  kill(a.app);
+});
+
+t('back up never writes over the library file itself', async () => {
+  const a = await launch();
+  const before = fs.readFileSync(a.file, 'utf8');
+  await a.app.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, a.file.toUpperCase());
+  await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
+  await a.page.waitForSelector('#toast.show.error');
+  assert.match(await a.page.textContent('#toastText'), /Pick another name/);
+  assert.equal(fs.readFileSync(a.file, 'utf8'), before);
+  kill(a.app);
+});
+
+t('back up is refused when the library could not be opened, so a good backup is never replaced by an empty one', async () => {
+  const dataDir = path.join(tmp, 'locked-backup');
+  fs.mkdirSync(path.join(dataDir, 'library.json'), { recursive: true }); /* reading a folder fails like a locked file */
+  const good = path.join(dataDir, 'good-backup.json');
+  fs.writeFileSync(good, 'my good backup');
+  const a = await launch(dataDir);
+  await a.app.evaluate(({ dialog }, f) => { global.__asked = 0; dialog.showSaveDialog = async () => { global.__asked++; return { canceled: false, filePath: f }; }; }, good);
+  await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
+  await a.page.waitForSelector('#toast.show.error');
+  assert.match(await a.page.textContent('#toastText'), /Couldn’t back up.*couldn’t be opened/);
+  assert.equal(await a.app.evaluate(() => global.__asked), 0, 'it doesn’t ask where to save first');
+  assert.equal(fs.readFileSync(good, 'utf8'), 'my good backup');
+  kill(a.app);
+});
+
 t('a prompts file that can not be read is left alone and nothing is written over it', async () => {
   const dataDir = path.join(tmp, 'locked');
   fs.mkdirSync(path.join(dataDir, 'library.json'), { recursive: true }); /* reading a folder fails like a locked file */
@@ -256,6 +445,25 @@ t('closing the window with a half-typed prompt keeps the window and asks first',
   const gone = new Promise(r => a.app.process().once('exit', () => r(true)));
   await closeNormally(a.app);
   assert.equal(await Promise.race([gone, sleep(50).then(() => false)]), true, 'the app closed');
+});
+
+/* make one request from the page to the app slow, still doing the real work */
+const slowDown = (a, channel, ms) => a.app.evaluate(({ ipcMain }, [channel, ms]) => {
+  const real = ipcMain._invokeHandlers.get(channel);
+  ipcMain.removeHandler(channel);
+  ipcMain.handle(channel, async (...x) => { await new Promise(r => setTimeout(r, ms)); return real(...x); });
+}, [channel, ms]);
+
+t('a change made while the window is closing is saved too', async () => {
+  const a = await launch();
+  await slowDown(a, 'pj:save', 1500);
+  await a.page.click('[data-star="starter-2"]');
+  await sleep(400); /* that save is now running */
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await a.page.click('[data-star="starter-4"]');
+  await new Promise(r => { if (a.app.process().exitCode !== null) r(); else a.app.process().once('exit', r); });
+  const favs = readLib(a.file).prompts.filter(p => p.fav).map(p => p.id);
+  assert.ok(favs.includes('starter-2') && favs.includes('starter-4'), favs.join(', '));
 });
 
 t('a prompt longer than 20,000 characters is saved whole', async () => {
@@ -753,6 +961,11 @@ t('backup carries website pictures; restore puts them back', async () => {
   for (let i = 0; i < 30 && !fs.existsSync(path.join(a.dataDir, 'site-images', s.image)); i++) await sleep(100);
   assert.ok(fs.existsSync(path.join(a.dataDir, 'site-images', s.image)));
   await imgLoaded(a.page, '.site-card .site-pic img');
+  /* the pictures stay out of library.json after the restore too: it is rewritten on every change */
+  await a.page.waitForFunction(() => /Restored/.test(document.querySelector('#toastText').textContent));
+  await a.page.click('[data-sstar]');
+  await waitSaved(a.file, l => l.sites[0].fav === true);
+  assert.ok(!('siteImages' in readLib(a.file)), 'library.json still holds no pictures');
   assert.deepEqual(a.errors, []);
   kill(a.app);
 });
@@ -909,6 +1122,53 @@ t('update found: it downloads by itself, then Restart to update with See what is
   await a.page.keyboard.press('Escape');
   assert.deepEqual(a.errors, []);
   kill(a.app);
+});
+
+t('a downloaded update installs when PromptJar closes after Later; Restart to update installs and opens it again', async () => {
+  const start = async extra => {
+    const log = path.join(tmp, 'installs' + (++n));
+    const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, installLog: log, ...extra }) });
+    await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+    return { ...a, installs: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []) };
+  };
+  const exit = a => Promise.race([new Promise(r => a.app.process().once('exit', () => r(true))), sleep(8000).then(() => false)]);
+  /* [silent, open again afterwards] */
+  const a = await start();
+  await a.page.click('[data-dlg-answer="later"]');
+  await closeNormally(a.app);
+  assert.deepEqual(a.installs(), [[true, false]], 'Later: installed on close, not opened again');
+  const b = await start();
+  const gone = exit(b);
+  await b.page.click('[data-dlg-answer="restart"]');
+  assert.equal(await gone, true, 'the app closed');
+  assert.deepEqual(b.installs(), [[true, true]], 'Restart: installed and opened again');
+  /* Restart to update, but the window stays open (unsaved changes): a later ordinary close installs without opening it again */
+  const c = await start();
+  await c.page.click('[data-dlg-answer="later"]');
+  await sleep(500); /* the first save is done */
+  fs.rmSync(c.file); fs.mkdirSync(c.file); /* from now on every save fails */
+  await c.page.click('[data-star="starter-2"]');
+  await c.page.waitForFunction(() => /Not saved/.test(document.querySelector('#saved').textContent));
+  await menuClick(c, 'check-updates');
+  await c.page.click('#dlgOverlay.open [data-dlg-answer="restart"]');
+  await c.page.waitForSelector('#askOverlay.open');
+  await c.page.click('#askNo');
+  assert.deepEqual(c.installs(), []);
+  fs.rmdirSync(c.file); /* saving works again */
+  await c.page.waitForFunction(() => /Saved on this computer/.test(document.querySelector('#saved').textContent), null, { timeout: 12000 });
+  await closeNormally(c.app);
+  assert.deepEqual(c.installs(), [[true, false]], 'the cancelled restart is forgotten');
+  /* an installer that can't start: PromptJar still quits (closeNormally fails if it keeps running) */
+  const d = await start({ stuck: true });
+  await d.page.click('[data-dlg-answer="later"]');
+  await closeNormally(d.app);
+  assert.equal(d.installs().length, 1);
+  /* Windows is shutting down: nothing is installed */
+  const e = await start();
+  await e.page.click('[data-dlg-answer="later"]');
+  await e.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].emit('query-session-end'); });
+  await closeNormally(e.app);
+  assert.deepEqual(e.installs(), []);
 });
 
 t('portable copy: the automatic check says a new version is out, with its notes, and one click downloads the new portable file', async () => {
@@ -1079,13 +1339,15 @@ t('a message never covers a half-typed form: it waits until the form closes', as
   kill(a.app);
 });
 
-t('test runs stay quiet: the window is shown but see-through, unfocusable and never focused', async () => {
-  const a = await launch();
-  for (let i = 0; i < 50 && !(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(x => x.isVisible()))); i++) await new Promise(r => setTimeout(r, 100)); /* shown on ready-to-show */
-  const w = await a.app.evaluate(({ BrowserWindow }) => ({ focused: !!BrowserWindow.getFocusedWindow(),
-    all: BrowserWindow.getAllWindows().map(x => [x.isVisible(), x.getOpacity(), x.isFocusable(), x.isFocused()]) }));
-  assert.ok(w.all.length >= 1 && !w.focused && w.all.every(x => x[0] && x[1] === 0 && !x[2] && !x[3]), JSON.stringify(w));
+t('test runs stay out of the way: the window is visible but never focused; the optional quiet switch makes it see-through and unfocusable', async () => {
+  const look = a => a.app.evaluate(({ BrowserWindow }) => { const x = BrowserWindow.getAllWindows()[0]; return { visible: x.isVisible(), opacity: x.getOpacity(), focusable: x.isFocusable(), focused: x.isFocused() }; });
+  const settle = async (a, opacity) => { let w; for (let i = 0; i < 100; i++) { w = await look(a); if (w.visible && w.opacity === opacity) break; await sleep(100); } return w; }; /* shown on ready-to-show, opaque once it is behind the others */
+  const a = await launch(null, { PROMPTJAR_TEST_QUIET: '' });
+  assert.deepEqual(await settle(a, 1), { visible: true, opacity: 1, focusable: true, focused: false });
   kill(a.app);
+  const b = await launch(null, { PROMPTJAR_TEST_QUIET: '1' });
+  assert.deepEqual(await settle(b, 0), { visible: true, opacity: 0, focusable: false, focused: false });
+  kill(b.app);
 });
 
 /* ---------- first-run tour ---------- */
@@ -1103,7 +1365,7 @@ t('tour: a fresh install shows it once; Next walks five real controls; Let’s g
   for (const [n, sel] of [[2, '.jars-block'], [3, '#addBtn'], [4, '.search'], [5, '#grid .card .cbtn']]) {
     await a.page.click('#tourNext');
     assert.match(await tourText(a.page), new RegExp(n + ' of 5'));
-    await sleep(300); /* the ring slides */
+    for (let i = 0; i < 30 && !(await hugs(sel)); i++) await sleep(100); /* the ring slides there */
     assert.ok(await hugs(sel), sel);
   }
   await a.page.click('#tourBack');

@@ -27,7 +27,9 @@ const SITE_KEYS = new Set(['id', 'url', 'title', 'description', 'note', 'jarId',
 const JAR_KEYS = new Set(['id', 'name', 'color', 'icon']);
 const REPO_KEYS = new Set(['id', 'owner', 'repo', 'title', 'description', 'note', 'jarId', 'stars', 'language', 'pushedAt', 'fav', 'lastUsed', 'created']);
 const PROMPT_KEYS = new Set(['id', 'title', 'text', 'description', 'jarId', 'fav', 'lastUsed', 'created']);
-const LIB_KEYS = new Set(['app', 'version', 'jars', 'prompts', 'repoJars', 'repos', 'siteJars', 'sites']);
+/* siteImages is a backup's own part (its website pictures, put back into site-images by a restore): known, so it is never
+ * carried into the library file, which is rewritten on every change */
+const LIB_KEYS = new Set(['app', 'version', 'jars', 'prompts', 'repoJars', 'repos', 'siteJars', 'sites', 'siteImages']);
 
 function defaultLibrary() {
   const now = Date.now();

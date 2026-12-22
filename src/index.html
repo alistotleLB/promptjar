@@ -284,10 +284,10 @@
 
 <!-- simple yes/no question -->
 <div class="overlay" id="askOverlay">
-  <div class="modal narrow" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askDetail">
+  <div class="modal narrow" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askDetail">
     <h2 id="askTitle"></h2>
     <p class="detail" id="askDetail"></p>
-    <div class="modal-actions"><button class="btn btn-ghost" id="askNo">Cancel</button><button class="btn btn-orange" id="askYes">OK</button></div>
+    <div class="modal-actions" id="askActions"><button class="btn btn-ghost" id="askNo">Cancel</button><button class="btn btn-orange" id="askYes">OK</button></div>
   </div>
 </div>
 

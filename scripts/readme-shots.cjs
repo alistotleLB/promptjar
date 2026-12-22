@@ -1,4 +1,4 @@
-/* Showcase screenshots for README.md -> docs/img/NN-name.png. Quiet (no window comes to the front).
+/* Showcase screenshots for README.md -> docs/img/NN-name.png. Its windows open behind all others.
  * Fills a sample library the way a person would: the app's own lookups fetch real public GitHub repos and websites
  * (needs internet, about 20 GitHub lookups). Run: npm run readme-shots [-- --only NN] */
 const { _electron: electron } = require('playwright-core');
@@ -38,7 +38,7 @@ const SITES = [
 
 async function launch(size = [1280, 800]) {
   const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile')], cwd: ROOT,
-    env: { ...process.env, PROMPTJAR_TEST_QUIET: '1', PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: DATA, PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none') } });
+    env: { PROMPTJAR_TEST_BEHIND: '1', ...process.env, PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: DATA, PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none') } });
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));

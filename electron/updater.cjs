@@ -16,7 +16,7 @@ const AUTO_DELAY_MS = 8000;
 
 let ctx = null;
 let busy = false;
-let installOnClose = false;
+let reopen = false;    /* Restart to update was chosen: open PromptJar again after installing */
 let found = null;      /* { version, notes } while it downloads */
 let ready = null;      /* { version, notes } once downloaded */
 let updater = null;
@@ -38,7 +38,8 @@ function allowsRequest(d) {
   return /^https:\/\/([\w-]+\.)*(github\.com|githubusercontent\.com)\//i.test(d.url);
 }
 
-/* test stand-in for electron-updater: { version, notes, fail, downloadFail, autoDelay } */
+/* test stand-in for electron-updater: { version, notes, fail, downloadFail, autoDelay, installLog: a file that gets one line per install asked for,
+ * stuck: the installer doesn't start, so nothing quits the app } */
 function fakeUpdater() {
   const listeners = {};
   return {
@@ -53,7 +54,7 @@ function fakeUpdater() {
       for (const p of [10, 35, 60, 85, 100]) { await new Promise(r => setTimeout(r, 150)); (listeners['download-progress'] || []).forEach(f => f({ percent: p })); }
       if (fake.downloadFail) throw new Error(fake.downloadFail);
     },
-    quitAndInstall() { app.quit(); },
+    quitAndInstall(...args) { if (fake.installLog) require('fs').appendFileSync(fake.installLog, JSON.stringify(args) + '\n'); if (!fake.stuck) app.quit(); },
   };
 }
 
@@ -63,6 +64,8 @@ function init(c) {
   else {
     updater = require('electron-updater').autoUpdater;
     updater.autoDownload = false; /* PromptJar starts the download itself, see download() */
+    /* Always off: electron-updater arms its own install-on-quit only at the moment a download finishes, and only if this
+       is on by then, so turning it on afterwards does nothing. PromptJar installs from window-all-closed instead (install()). */
     updater.autoInstallOnAppQuit = false;
     updater.allowPrerelease = false;
     updater.logger = { info() {}, warn: console.warn, error: console.error, debug() {} };
@@ -143,8 +146,7 @@ async function download(info, manual) {
     return;
   }
   busy = false; found = null; setProgress(-1);
-  ready = info;
-  if (!fake) updater.autoInstallOnAppQuit = true; /* Later = it installs the next time PromptJar closes */
+  ready = info; /* from here on it installs when PromptJar closes, or now with Restart to update */
   setStatus({ state: 'ready', version: info.version });
   await offerRestart(ready);
 }
@@ -167,16 +169,22 @@ async function offerRestart(r0) {
 }
 function restart() {
   if (!ready) return;
-  installOnClose = true;
+  reopen = true;
   const w = ctx.getWin(); if (w && !w.isDestroyed()) w.close(); else install();
 }
+/* the window stayed open after all (unsaved changes): a later ordinary close installs without opening PromptJar again */
+function closeCancelled() { reopen = false; }
 
-const installRequested = () => installOnClose && !!ready;
-function install() { updater.quitAndInstall(true, true); }
+/* called from window-all-closed */
+const installRequested = () => !!ready;
+function install() {
+  setTimeout(() => app.quit(), 5000); /* quitAndInstall doesn't quit if the installer can't start: never stay running without a window */
+  updater.quitAndInstall(true, reopen); /* silent, open again afterwards */
+}
 
 function scheduleAutoCheck() {
   if (!available() || !ctx.getSettings().autoUpdate) return;
   setTimeout(() => { if (ctx.getSettings().autoUpdate) checkNow(false).catch(() => {}); }, fake && fake.autoDelay ? fake.autoDelay : AUTO_DELAY_MS).unref();
 }
 
-module.exports = { init, checkNow, scheduleAutoCheck, allowsRequest, installRequested, install, restart, getStatus };
+module.exports = { init, checkNow, scheduleAutoCheck, allowsRequest, installRequested, install, restart, closeCancelled, getStatus };
