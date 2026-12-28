@@ -7,6 +7,7 @@
  * getStatus() feeds the update line in About; every change is also pushed through ctx.status.
  * Every message is shown by the page in PromptJar's own style (ctx.ask), never as a Windows message box.
  * Tests: PROMPTJAR_TEST_UPDATE (source runs only, never in the installed app) fakes GitHub's answer, see fakeUpdater(). */
+const fs = require('fs');
 const { app, shell, net } = require('electron');
 const { whatsNew } = require('./releasenotes.cjs');
 const changelog = require('./changelog.cjs');
@@ -18,6 +19,7 @@ const AUTO_DELAY_MS = 8000;
 let ctx = null;
 let busy = false;
 let reopen = false;    /* Restart to update was chosen: open PromptJar again after installing */
+let watched = false;   /* its download window was opened by hand, so a failure must be told */
 let found = null;      /* { version, news, reading, read } while it downloads, see withNews() */
 let ready = null;      /* the same once downloaded */
 let updater = null;
@@ -25,6 +27,7 @@ let updater = null;
 const fake = !app.isPackaged && process.env.PROMPTJAR_TEST_UPDATE ? (() => { try { return JSON.parse(process.env.PROMPTJAR_TEST_UPDATE); } catch (e) { return null; } })() : null;
 const available = () => app.isPackaged || !!fake;
 const ask = spec => ctx.ask(spec);
+const openPage = url => { Promise.resolve(shell.openExternal(url)).catch(e => console.error('PromptJar: open', e && e.message)); };
 const setProgress = v => { const w = ctx && ctx.getWin(); if (w && !w.isDestroyed()) w.setProgressBar(v); };
 
 /* what About shows: { state: 'source' | 'portable' | 'idle' | 'checking' | 'uptodate' | 'downloading' | 'ready' | 'error', version?, percent? } */
@@ -84,6 +87,14 @@ function init(c) {
     updater.allowPrerelease = false;
     updater.logger = { info() {}, warn: console.warn, error: console.error, debug() {} };
   }
+  if (!fake) {
+    updater.on('error', () => { if (installing) reopenLater(); }); /* the installer couldn't be started after all */
+    /* the installer disappeared at the very last moment: electron-updater would try to open it once more and quit without a
+       word. PromptJar opens again instead, and explains. (No rights or a locked file is different: electron-updater tries
+       again with "elevate", which must not find PromptJar open.) */
+    const spawnLog = updater.spawnLog;
+    if (spawnLog) updater.spawnLog = (...args) => spawnLog.apply(updater, args).catch(e => { if (!installing || !e || e.code !== 'ENOENT') throw e; console.error('PromptJar: the installer is gone'); reopenLater(); return false; });
+  }
   updater.on('download-progress', p => {
     const v = Math.max(0, Math.min(1, (p.percent || 0) / 100));
     setProgress(v); if (ctx.progress) ctx.progress(Math.round(v * 100));
@@ -108,7 +119,7 @@ async function checkNow(manual) {
     return;
   }
   if (!available()) { if (manual) await ask({ kind: 'info', eyebrow: 'Updates', title: 'Updates work in the installed app', detail: 'This copy of PromptJar is running from its source files, so it can’t update itself.', buttons: OK }); return; }
-  if (ready) { await offerRestart(ready); return; }
+  if (ready) { if (manual) await offerRestart(ready); return; } /* already offered: the automatic check never asks twice */
   busy = true;
   setStatus({ state: 'checking' });
   if (manual) ask({ kind: 'checking', eyebrow: 'Updates', title: 'Looking for updates…', detail: 'Checking GitHub for a newer PromptJar.', buttons: [{ id: 'hide', label: 'Hide', style: 'ghost' }] });
@@ -139,24 +150,25 @@ async function offerPortable(version, news) {
   const r = await ask({ kind: 'update', eyebrow: 'Update available', title: 'PromptJar ' + version + ' is here', version, current: app.getVersion(), news,
     detail: 'You have ' + app.getVersion() + '. This portable copy doesn’t update itself: download the new one and use it instead of this one.',
     buttons: [{ id: 'later', label: 'Later', style: 'ghost' }, ...(direct ? [{ id: 'page', label: 'Release page', style: 'ghost' }, { id: 'download', label: 'Download ' + version, style: 'orange' }] : [{ id: 'page', label: 'Open download page', style: 'orange' }])] });
-  if (r === 'download') shell.openExternal(portableFile(version));
-  else if (r === 'page') shell.openExternal(RELEASES_PAGE);
+  if (r === 'download') openPage(portableFile(version));
+  else if (r === 'page') openPage(RELEASES_PAGE);
 }
 
 function showDownloading() {
+  watched = true;
   ask({ kind: 'downloading', eyebrow: 'Updating', title: 'Downloading ' + found.version + '…', detail: 'You can keep working. PromptJar tells you when it’s ready.', progress: (status && status.percent) || 0, buttons: [{ id: 'hide', label: 'Keep working', style: 'ghost' }] });
 }
 
 /* an update was found: it downloads in the background, then PromptJar offers to restart */
 async function download(info, manual) {
-  busy = true; found = info;
+  busy = true; found = info; watched = false;
   setStatus({ state: 'downloading', version: info.version, percent: 0 });
   if (manual) showDownloading();
   try { await updater.downloadUpdate(); }
   catch (e) {
     busy = false; found = null; setProgress(-1);
-    setStatus({ state: 'error' });
-    if (manual) await ask({ kind: 'warn', eyebrow: 'Updating', title: 'The update didn’t download', detail: plainReason(e), buttons: OK });
+    setStatus({ state: 'error', version: info.version }); /* with a version: found, but not downloaded */
+    if (watched) await ask({ kind: 'warn', eyebrow: 'Update failed', title: 'The update didn’t download', detail: plainReason(e), buttons: OK });
     return;
   }
   busy = false; found = null; setProgress(-1);
@@ -179,7 +191,7 @@ async function offerRestart(r0) {
       const none = changelog.isEmpty(r0.news);
       choice = await ask({ kind: 'update', eyebrow: 'Update ready', title: 'PromptJar ' + r0.version, version: r0.version, current: app.getVersion(), news: r0.news,
         buttons: [{ id: none ? 'github' : 'back', label: none ? 'See it on GitHub' : 'Back', style: 'ghost' }, { id: 'later', label: 'Later', style: 'ghost' }, { id: 'restart', label: 'Restart to update', style: 'orange' }] });
-      if (choice === 'github') { shell.openExternal(RELEASES_PAGE); continue; }
+      if (choice === 'github') { openPage(RELEASES_PAGE); continue; }
       if (choice === 'back') continue;
     }
     if (choice === 'restart') restart();
@@ -194,11 +206,33 @@ function restart() {
 /* the window stayed open after all (unsaved changes): a later ordinary close installs without opening PromptJar again */
 function closeCancelled() { reopen = false; }
 
+/* the installer didn't start: after Restart to update, PromptJar opens again once it has quit (and then says what happened) */
+let installing = false, reopening = false;
+function reopenLater() {
+  if (!reopen || reopening) return;
+  reopening = true;
+  if (!fake) app.relaunch(); else if (fake.installLog) fs.appendFileSync(fake.installLog, '"relaunch"\n');
+}
 /* called from window-all-closed */
 const installRequested = () => !!ready;
 function install() {
-  setTimeout(() => app.quit(), 5000); /* quitAndInstall doesn't quit if the installer can't start: never stay running without a window */
+  ctx.installing(ready.version); /* cleared at the next start; still the old version then means it didn't install, see installFailed() */
+  /* quitAndInstall doesn't quit if the installer can't start: never stay running without a window. After Restart to update,
+     PromptJar opens again by itself and explains. */
+  installing = true;
+  /* an antivirus program can have taken the installer away since the download. electron-updater would quit all the same. */
+  const file = fake ? fake.installerPath : updater.installerPath;
+  if (file && !fs.existsSync(file)) { reopenLater(); app.quit(); return; }
+  setTimeout(() => { reopenLater(); app.quit(); }, 5000);
   updater.quitAndInstall(true, reopen); /* silent, open again afterwards */
+}
+
+/* the last try to install this version didn't work (the installer couldn't start, or was stopped) */
+async function installFailed(version) {
+  const r = await ask({ kind: 'warn', eyebrow: 'Update failed', title: 'PromptJar ' + version + ' didn’t install', detail: 'You still have ' + app.getVersion() + ', and your library is fine. Try again, or download it yourself from GitHub. If it keeps failing, your antivirus program may be stopping it.',
+    buttons: [{ id: 'later', label: 'Not now', style: 'ghost' }, { id: 'page', label: 'Open GitHub', style: 'ghost' }, { id: 'again', label: 'Try again', style: 'orange' }] });
+  if (r === 'page') openPage(RELEASES_PAGE);
+  else if (r === 'again') checkNow(true).catch(() => {});
 }
 
 function scheduleAutoCheck() {
@@ -206,4 +240,4 @@ function scheduleAutoCheck() {
   setTimeout(() => { if (ctx.getSettings().autoUpdate) checkNow(false).catch(() => {}); }, fake && fake.autoDelay ? fake.autoDelay : AUTO_DELAY_MS).unref();
 }
 
-module.exports = { init, checkNow, scheduleAutoCheck, allowsRequest, installRequested, install, restart, closeCancelled, getStatus };
+module.exports = { init, checkNow, scheduleAutoCheck, allowsRequest, installRequested, install, restart, closeCancelled, installFailed, getStatus };

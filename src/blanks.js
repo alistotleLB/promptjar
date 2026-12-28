@@ -1,14 +1,15 @@
 /* Blanks are words in {curly brackets} inside a prompt, filled in before copying.
- * A blank name is 1-40 characters on one line, with no braces and no space at either end,
- * so code and JSON like { "a": 1 } or {{ x }} are left alone.
+ * A blank name is 1-40 characters on one line, with no braces and no space at either end. Two kinds of braces are code,
+ * not blanks: doubled ones ({{name}}) and compact JSON, whose name starts with a quoted key ({"role":"user"}).
  * Used by the page (as window.PJBlanks) and by the tests (as a CommonJS module). */
 (function (root) {
-  const BLANK = /\{([^{}\s](?:[^{}\n]{0,38}[^{}\s])?)\}/g;
+  /* first: not the inner pair of {{…}}; second: not a "key": */
+  const BLANK = /(?!(?<=\{)\{[^{}\n]{1,40}\}\})\{(?!"(?:[^"\\\n{}]|\\.){0,38}"[ \t]*:)([^{}\s](?:[^{}\n]{0,38}[^{}\s])?)\}/g;
 
   function blanksOf(text) {
-    const seen = [];
-    for (const m of String(text).matchAll(BLANK)) if (!seen.includes(m[1])) seen.push(m[1]);
-    return seen;
+    const seen = new Set(); /* thousands of blanks must stay quick */
+    for (const m of String(text).matchAll(BLANK)) seen.add(m[1]);
+    return [...seen];
   }
 
   /* one pass over the original text, so a filled-in value is never scanned again */

@@ -1,6 +1,6 @@
 {
   "name": "promptjar",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "PromptJar: a playful library for your AI prompts, GitHub repos and websites, kept in colored jars",
   "main": "electron/main.cjs",
   "private": true,
@@ -20,11 +20,17 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "@fontsource/bricolage-grotesque": "^5.2.8",
-    "@fontsource/figtree": "^5.2.8",
-    "electron": "45.4.1",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "playwright-core": "1.65.1"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "semver@^7": "^7.8.6",
+    "tar": "^8.2.3"
   },
   "build": {
     "appId": "app.promptjar.desktop",
@@ -38,6 +44,7 @@
       "src/**/*",
       "build/icon.png",
       "CHANGELOG.md",
+      "LICENSE",
       "package.json"
     ],
     "win": {

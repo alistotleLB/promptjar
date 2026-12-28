@@ -3,6 +3,14 @@
 PromptJar shows the items of each version in its own "What's new" window, so keep them short:
 at most 5 per version, each `Name: what it does for you`.
 
+## 0.5.3 - 2026-12-28
+
+- Two computers, one library: if your prompts changed somewhere else, PromptJar asks which version to use and keeps both.
+- Bookmarks: sites that couldn’t be looked up are tried again, and PromptJar tells you how many are missing.
+- Update checks: turn the automatic check on or off in About.
+- Faster search: big libraries keep up with your typing.
+- General performance and stability improvements.
+
 ## 0.5.2 - 2026-12-22
 
 - What’s new: see everything that changed since the version you had, not only the latest.

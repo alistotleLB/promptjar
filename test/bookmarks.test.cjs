@@ -54,8 +54,15 @@ test('folders in tree order, each with only its own web links, cleaned', () => {
   assert.equal(f[1].name, 'Design');
 });
 
-test('a damaged bookmarks file gives no folders instead of failing', () => {
-  const root = fakeLocalAppData();
-  assert.deepEqual(readFolders(findProfiles(root)[1].file), []);
-  assert.deepEqual(readFolders(path.join(root, 'missing')), []);
+test('a damaged, locked or missing bookmarks file is told apart from "no bookmarks"', t => {
+  const root = fakeLocalAppData(), unreadable = { code: 'BOOKMARKS_UNREADABLE' };
+  assert.throws(() => readFolders(findProfiles(root)[1].file), unreadable);
+  assert.throws(() => readFolders(path.join(root, 'missing')), unreadable);
+  const other = path.join(root, 'other.json');
+  fs.writeFileSync(other, '{"something":1}');
+  assert.throws(() => readFolders(other), unreadable);
+  fs.writeFileSync(other, JSON.stringify({ roots: { bookmark_bar: folder('Bookmarks bar', []) } }));
+  assert.deepEqual(readFolders(other), [], 'a readable file with nothing in it');
+  t.mock.method(fs, 'readFileSync', () => { throw Object.assign(new Error('locked'), { code: 'EBUSY' }); });
+  assert.throws(() => readFolders(other), unreadable);
 });

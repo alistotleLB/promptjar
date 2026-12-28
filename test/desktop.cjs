@@ -1,22 +1,24 @@
 /* Desktop checks: launch the real Electron app (electron .) with a temp data folder and click through it.
  * Its windows are real and visible but open behind all others without taking focus (electron/quiet.cjs); setting
- * PROMPTJAR_TEST_QUIET=1 yourself hides them instead. Run: npm run test:desktop. Pattern from ShotRef's test/desktop.cjs. */
+ * PROMPTJAR_TEST_QUIET=1 yourself hides them instead. Run: npm run test:desktop. Pattern from ShotRef's test/desktop.cjs.
+ * Some checks only: npm run test:desktop -- --only "gits" "back up" (every word must match a test name).
+ * The real clipboard is never touched and no website lookup leaves this computer (test/launch.cjs, onlyLocalSites). */
 const { _electron: electron } = require('playwright-core');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
 const assert = require('assert/strict');
+const { processGone, scratch, track, noteExit, end, exited, fakeClipboard } = require('./launch.cjs');
 
 const ROOT = path.join(__dirname, '..');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'promptjar-desk-'));
-const apps = [];
-const killTree = pid => { try { require('child_process').execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) { /* gone */ } };
-process.on('exit', () => apps.forEach(a => { try { killTree(a.process().pid); } catch (e) { /* gone */ } }));
+const tmp = scratch('desk');
+/* what the running test has started, the page errors seen in it, and the ones it expects */
+let run = { apps: [], pageErrors: new Set(), expected: [] };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* fake GitHub API: /repos/openai/whisper is found, /repos/slow/one answers after 1.5 s, everything else is 404 */
 const REPOS = {
   'openai/whisper': { name: 'whisper', owner: { login: 'openai' }, description: 'Robust Speech Recognition', stargazers_count: 12345, language: 'Python', pushed_at: new Date(Date.now() - 3 * 864e5).toISOString() },
+  'neworg/newname': { name: 'newname', owner: { login: 'neworg' }, description: 'Moved', stargazers_count: 77, language: 'Rust', pushed_at: new Date().toISOString() },
   'slow/one': { name: 'one', owner: { login: 'slow' }, description: 'Slow repo', stargazers_count: 5, language: 'Go', pushed_at: new Date().toISOString() },
 };
 const ghHits = [];
@@ -24,31 +26,65 @@ const gh = require('http').createServer((req, res) => {
   const m = /^\/repos\/([^/]+)\/([^/]+)$/.exec(req.url);
   const key = m && decodeURIComponent(m[1]) + '/' + decodeURIComponent(m[2]);
   ghHits.push(key);
+  if (key === 'old/name') { res.writeHead(301, { location: '/repos/neworg/newname' }); res.end(); return; } /* a renamed project */
   const body = REPOS[key];
   setTimeout(() => { res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' }); res.end(JSON.stringify(body || { message: 'Not Found' })); }, key === 'slow/one' ? 1500 : 0);
 });
 const ghReady = new Promise(r => gh.listen(0, '127.0.0.1', r));
 
 let n = 0;
+const profiles = new Map(); /* profile folder -> the app that used it last */
 async function launch(dataDir, env, profile) {
+  if (profile && profiles.has(profile)) assert.ok(await processGone(profiles.get(profile), profile, 120000), 'the PC has not cleared away the last PromptJar with this profile');
   dataDir = dataDir || path.join(tmp, 'data' + (++n));
+  profile = profile || path.join(tmp, 'profile' + (++n));
   await ghReady;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + (profile || path.join(tmp, 'profile' + (++n)))], cwd: ROOT, env: { PROMPTJAR_TEST_BEHIND: '1', ...process.env, PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
-  apps.push(app);
+  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + profile], cwd: ROOT, env: { PROMPTJAR_TEST_BEHIND: '1', ...process.env, PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: dataDir, PROMPTJAR_GITHUB_API: 'http://127.0.0.1:' + gh.address().port, PROMPTJAR_ALLOW_LOCAL_SITES: '1', PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'no-browsers'), ...(env || {}) } });
+  const mine = run; /* a late error counts against the test that started this app */
+  track(app);
+  mine.apps.push(app);
+  if (profile) profiles.set(profile, app);
+  const failed = e => mine.pageErrors.add(String(e));
+  app.context().on('weberror', e => failed(e.error()));
   const page = await app.firstWindow();
   const errors = [];
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', e => errors.push(String(e)));
   await page.waitForFunction(() => window.__pj && !document.body.classList.contains('loading'), null, { timeout: 30000 });
+  (await page.pageErrors()).forEach(failed); /* any thrown before we were listening */
   page.setDefaultTimeout(8000);
-  return { app, page, errors, dataDir, file: path.join(dataDir, 'library.json') };
+  await noteExit(app, tmp);
+  await fakeClipboard(app, page);
+  await onlyLocalSites(app);
+  return { app, page, errors, dataDir, profile, file: path.join(dataDir, 'library.json') };
 }
-const kill = a => killTree(a.process().pid);
+/* website lookups in tests stay on this computer: any other link is answered by the local stand-in site, and noted */
+async function onlyLocalSites(app) {
+  await siteReady;
+  await app.evaluate(({ ipcMain }, standIn) => {
+    const real = ipcMain._invokeHandlers.get('pj:site-info');
+    global.__stoodIn = [];
+    ipcMain.removeHandler('pj:site-info');
+    ipcMain.handle('pj:site-info', (e, text, ...rest) => {
+      const local = /^(https?:\/\/)?127\.0\.0\.1[:/]/i.test(String(text).trim());
+      if (!local) global.__stoodIn.push(String(text));
+      return real(e, local ? text : standIn, ...rest);
+    });
+  }, S('/page'));
+}
+/* for a test that makes the page throw on purpose */
+const expectPageError = pattern => run.expected.push(pattern);
+/* end an app at once, after letting page errors that are still on their way arrive */
+async function kill(app) {
+  const page = app.windows()[0];
+  if (page) await Promise.race([page.evaluate(() => 0), sleep(1000)]).catch(() => {});
+  end(app);
+}
 /* close the window the normal way (lets the page finish saving) and wait for the app to exit */
 async function closeNormally(app) {
-  const exited = new Promise(r => app.process().once('exit', r));
+  const gone = exited(app, 12000);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  assert.ok(await Promise.race([exited.then(() => true), sleep(12000).then(() => false)]), 'PromptJar is still running after its window was closed');
+  assert.ok(await gone, 'PromptJar is still running after its window was closed');
 }
 const readLib = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const waitSaved = async (file, test) => { for (let i = 0; i < 40; i++) { try { if (test(readLib(file))) return; } catch (e) { /* mid-write */ } await sleep(100); } throw new Error('save did not land'); };
@@ -65,7 +101,7 @@ t('first start: starter prompts, file created, no errors', async () => {
   assert.ok(fs.existsSync(a.file));
   assert.equal(await a.page.locator('#jars .jar-row').count(), 5);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('add a prompt, restart, it is still there', async () => {
@@ -75,10 +111,10 @@ t('add a prompt, restart, it is still there', async () => {
   await a.page.fill('#eText', 'Write a 30-second intro for an episode about {topic}.');
   await a.page.click('#eSave');
   await waitSaved(a.file, l => l.prompts.some(p => p.title === 'Podcast intro'));
-  kill(a.app);
+  await kill(a.app);
   const b = await launch(a.dataDir);
   assert.equal(await b.page.locator('.card h3', { hasText: 'Podcast intro' }).count(), 1);
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('empty form shows both errors and saves nothing', async () => {
@@ -88,7 +124,7 @@ t('empty form shows both errors and saves nothing', async () => {
   assert.ok(await a.page.locator('#fName.invalid').isVisible());
   assert.ok(await a.page.locator('#fText.invalid .err').isVisible());
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.length), 11);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('two quick edits then a normal close: the last edit is saved', async () => {
@@ -105,11 +141,12 @@ t('two quick edits then a normal close: the last edit is saved', async () => {
 
 t('fill in the blanks and copy puts the filled text on the clipboard', async () => {
   const a = await launch();
-  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText()); /* put the user's clipboard back afterwards */
-  try { await fillAndCopy(a); } finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
-  kill(a.app);
+  await fillAndCopy(a);
+  await kill(a.app);
 });
 async function fillAndCopy(a) {
+  /* the copy itself goes to the stand-in clipboard; this is the app's own rule for the real one: write yes, read no */
+  assert.deepEqual(await a.page.evaluate(() => Promise.all(['clipboard-write', 'clipboard-read'].map(name => navigator.permissions.query({ name }).then(p => p.state)))), ['granted', 'denied']);
   await a.page.click('[data-fill="starter-1"]');
   await a.page.fill('[data-blank="topic"]', 'home coffee');
   await a.page.click('#vCopy');
@@ -143,7 +180,7 @@ t('copy from a card: the whole prompt goes to the clipboard, and only that promp
   await a.page.click('[data-view="recent"]');
   assert.deepEqual(await a.page.$$eval('#grid .card h3', h => h.map(x => x.textContent)), ['Plain one']);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('editing a prompt’s text keeps every character, up to the 200,000 limit, after a restart too', async () => {
@@ -163,7 +200,7 @@ t('editing a prompt’s text keeps every character, up to the 200,000 limit, aft
   await b.page.click('[data-open="starter-1"]');
   await b.page.click('#vEdit');
   assert.ok(await b.page.inputValue('#eText') === text, 'the same after a restart');
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('search looks inside the prompt text and at jar names, from every section, title matches first', async () => {
@@ -185,7 +222,7 @@ t('search looks inside the prompt text and at jar names, from every section, tit
     assert.deepEqual(await a.page.$$eval('#grid .card', c => c.map(x => x.dataset.key)), ['p:in-title', 'p:in-text', 'p:in-jar'], s);
   }
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('search filters and shows the empty state', async () => {
@@ -196,7 +233,7 @@ t('search filters and shows the empty state', async () => {
   assert.ok(await a.page.locator('#clearQ').isVisible());
   await a.page.click('#clearQ');
   assert.equal(await a.page.locator('.card').count(), 11);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('new jar, then delete a jar with prompts: prompts move, nothing lost', async () => {
@@ -216,7 +253,7 @@ t('new jar, then delete a jar with prompts: prompts move, nothing lost', async (
   assert.equal(lib.prompts.length, 11);
   assert.equal(lib.prompts.filter(p => p.jarId === 'writing').length, 5);
   assert.ok(lib.jars.some(j => j.name === 'Podcast'));
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('delete a prompt from its view: asks first, "keep it" keeps it', async () => {
@@ -231,7 +268,7 @@ t('delete a prompt from its view: asks first, "keep it" keeps it', async () => {
   assert.ok(!(await a.page.locator('#viewOverlay.open').count()));
   await waitSaved(a.file, l => l.prompts.length === 10 && !l.prompts.some(p => p.id === 'starter-2'));
   assert.equal(await a.page.locator('#editOverlay #eDelete').count(), 0);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('description: optional, saved, shown under the title, searchable', async () => {
@@ -242,14 +279,14 @@ t('description: optional, saved, shown under the title, searchable', async () =>
   await a.page.fill('#eDesc', 'For client posts on Fridays');
   await a.page.click('#eSave');
   await waitSaved(a.file, l => l.prompts.find(p => p.id === 'starter-2').description === 'For client posts on Fridays');
-  kill(a.app);
+  await kill(a.app);
   const b = await launch(a.dataDir);
   await b.page.click('[data-open="starter-2"]');
   assert.equal(await b.page.textContent('#vDesc'), 'For client posts on Fridays');
   await b.page.keyboard.press('Escape');
   await b.page.fill('#q', 'fridays');
   assert.equal(await b.page.locator('.card').count(), 1);
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('back up writes a valid file; restoring a non-PromptJar file is refused', async () => {
@@ -269,7 +306,7 @@ t('back up writes a valid file; restoring a non-PromptJar file is refused', asyn
   assert.match(await a.page.textContent('#askDetail'), /isn’t a PromptJar backup/);
   await a.page.click('#askYes');
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.length), 11);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('restore from a good backup replaces the prompts after asking', async () => {
@@ -288,7 +325,7 @@ t('restore from a good backup replaces the prompts after asking', async () => {
   await a.page.click('[data-star]');
   await sleep(600);
   assert.equal(readLib(path.join(a.dataDir, kept)).prompts.length, 11);
-  kill(a.app);
+  await kill(a.app);
 });
 
 /* a valid backup of two prompts, ready to be picked in the Restore window */
@@ -311,7 +348,7 @@ t('restore: Cancel changes nothing', async () => {
   assert.equal(fs.readFileSync(a.file, 'utf8'), before);
   assert.ok(!fs.existsSync(path.join(a.dataDir, 'site-images', PIC)), 'no picture was put back');
   assert.deepEqual(fs.readdirSync(a.dataDir).filter(f => f.startsWith('library.before-restore-')), []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('restore: without a safety copy of the current library, nothing is replaced', async () => {
@@ -327,7 +364,7 @@ t('restore: without a safety copy of the current library, nothing is replaced', 
   assert.ok(!fs.existsSync(path.join(a.dataDir, 'site-images', PIC)), 'no picture was put back');
   await a.page.click('[data-star="starter-2"]');
   await waitSaved(a.file, l => l.prompts.length === 11 && l.prompts.find(p => p.id === 'starter-2').fav); /* and saving goes on as before */
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('restore: while it runs nothing can be added or changed, and closing waits for it', async () => {
@@ -354,7 +391,7 @@ t('restore: while it runs nothing can be added or changed, and closing waits for
   await a.page.fill('#eName', 'After the restore'); await a.page.fill('#eText', 'x'); await a.page.click('#eSave');
   await waitSaved(a.file, l => l.prompts.length === 3);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
   const b = await launch();
   await slow(b);
   await sleep(300);
@@ -386,7 +423,7 @@ t('restore: while a big backup is being read, no form can open under the questio
   await pick(a.page, 'prompt');
   assert.ok(await a.page.locator('#editOverlay.open').count());
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('back up never writes over the library file itself', async () => {
@@ -399,7 +436,7 @@ t('back up never writes over the library file itself', async () => {
   /* an error has its own sign, not the tick */
   assert.deepEqual(await a.page.$$eval('#toast svg', l => l.filter(x => getComputedStyle(x).display !== 'none').map(x => x.getAttribute('class'))), ['t-err']);
   assert.equal(fs.readFileSync(a.file, 'utf8'), before);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('back up is refused when the library could not be opened, so a good backup is never replaced by an empty one', async () => {
@@ -414,7 +451,7 @@ t('back up is refused when the library could not be opened, so a good backup is 
   assert.match(await a.page.textContent('#toastText'), /Couldn’t back up.*couldn’t be opened/);
   assert.equal(await a.app.evaluate(() => global.__asked), 0, 'it doesn’t ask where to save first');
   assert.equal(fs.readFileSync(good, 'utf8'), 'my good backup');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('a prompts file that can not be read is left alone and nothing is written over it', async () => {
@@ -430,7 +467,7 @@ t('a prompts file that can not be read is left alone and nothing is written over
   assert.match(await a.page.textContent('#toastText'), /can’t save changes/);
   await sleep(600);
   assert.ok(fs.statSync(path.join(dataDir, 'library.json')).isDirectory());
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('closing the window with a half-typed prompt keeps the window and asks first', async () => {
@@ -444,9 +481,7 @@ t('closing the window with a half-typed prompt keeps the window and asks first',
   assert.equal(await a.page.inputValue('#eName'), 'Half typed');
   /* nothing typed: closing works as before */
   await a.page.click('#editOverlay [data-discard]');
-  const gone = new Promise(r => a.app.process().once('exit', () => r(true)));
   await closeNormally(a.app);
-  assert.equal(await Promise.race([gone, sleep(50).then(() => false)]), true, 'the app closed');
 });
 
 /* make one request from the page to the app slow, still doing the real work */
@@ -463,7 +498,7 @@ t('a change made while the window is closing is saved too', async () => {
   await sleep(400); /* that save is now running */
   await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
   await a.page.click('[data-star="starter-4"]');
-  await new Promise(r => { if (a.app.process().exitCode !== null) r(); else a.app.process().once('exit', r); });
+  assert.ok(await exited(a.app, 12000), 'PromptJar is still running after its window was closed');
   const favs = readLib(a.file).prompts.filter(p => p.fav).map(p => p.id);
   assert.ok(favs.includes('starter-2') && favs.includes('starter-4'), favs.join(', '));
 });
@@ -475,7 +510,7 @@ t('a prompt longer than 20,000 characters is saved whole', async () => {
   await a.page.fill('#eText', 'word '.repeat(10000));
   await a.page.click('#eSave');
   await waitSaved(a.file, l => l.prompts.some(p => p.title === 'Very long' && p.text.length === 50000));
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('a missing prompts file with a .bak next to it opens the .bak and says so', async () => {
@@ -488,7 +523,7 @@ t('a missing prompts file with a .bak next to it opens the .bak and says so', as
   assert.ok(await a.page.locator('#notice').isVisible());
   assert.match(await a.page.textContent('#noticeText'), /missing/);
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts[0].title), 'Rescued prompt');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('restore is refused while the latest changes are not saved', async () => {
@@ -503,7 +538,7 @@ t('restore is refused while the latest changes are not saved', async () => {
   await a.page.click('#askYes');
   await a.page.waitForFunction(() => /Nothing was replaced/.test(document.querySelector('#askTitle').textContent), null, { timeout: 8000 });
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.id === 'starter-2').fav), true, 'the unsaved change is still there');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('closing while saves fail asks first, and "keep open" keeps the window', async () => {
@@ -517,7 +552,7 @@ t('closing while saves fail asks first, and "keep open" keeps the window', async
   await a.page.click('#askNo');
   await sleep(2500); /* longer than main's 2 s fallback: the window must still be open */
   assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('menu "Add…" does not wipe a half-typed prompt', async () => {
@@ -527,7 +562,7 @@ t('menu "Add…" does not wipe a half-typed prompt', async () => {
   await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:menu', 'add-menu'));
   await sleep(200);
   assert.equal(await a.page.inputValue('#eName'), 'Half typed');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('a damaged prompts file is kept aside and the user is told', async () => {
@@ -537,7 +572,7 @@ t('a damaged prompts file is kept aside and the user is told', async () => {
   const a = await launch(dataDir);
   assert.ok(await a.page.locator('#notice').isVisible());
   assert.ok(fs.readdirSync(dataDir).some(f => f.startsWith('library.corrupt-')));
-  kill(a.app);
+  await kill(a.app);
 });
 
 /* ---------- gits ---------- */
@@ -565,7 +600,7 @@ t('gits: paste a link, details fill in, save, still there after restart', async 
   const r = readLib(a.file).repos[0];
   assert.deepEqual([r.owner, r.repo, r.title, r.note, r.jarId, r.stars, r.language], ['openai', 'whisper', 'whisper', 'For video subtitles', 'g-video', 12345, 'Python']);
   assert.equal(readLib(a.file).prompts.length, 11, 'prompts untouched');
-  kill(a.app);
+  await kill(a.app);
   const b = await launch(a.dataDir);
   await b.page.click('[data-section="gits"]');
   assert.equal(await b.page.locator('.repo-card').count(), 1);
@@ -573,7 +608,7 @@ t('gits: paste a link, details fill in, save, still there after restart', async 
   await b.page.click('[data-ropen]');
   assert.equal(await b.page.textContent('#gvNote'), 'For video subtitles');
   assert.deepEqual(b.errors, []);
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('gits: unknown repo says so, title falls back to the repo name, can still save; bad link refused', async () => {
@@ -588,7 +623,7 @@ t('gits: unknown repo says so, title falls back to the repo name, can still save
   await a.page.fill('#gTitle', 'X');
   await a.page.click('#gSave');
   assert.ok(await a.page.locator('#fgUrl.invalid .err').isVisible());
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('gits: typing in the title first is never overwritten by the lookup; the same repo twice is refused', async () => {
@@ -608,7 +643,7 @@ t('gits: typing in the title first is never overwritten by the lookup; the same 
   assert.equal(await a.page.evaluate(() => window.__pj.lib.repos.length), 1);
   await a.page.click('#gDupOpen');
   assert.equal(await a.page.textContent('#gvTitle'), 'My own name');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('gits: saving while the lookup is still running waits for it', async () => {
@@ -616,7 +651,7 @@ t('gits: saving while the lookup is still running waits for it', async () => {
   await addGit(a.page, 'https://github.com/slow/one');
   await a.page.click('#gSave');
   await waitSaved(a.file, l => l.repos.length === 1 && l.repos[0].stars === 5 && l.repos[0].title === 'one');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('gits: open, copy link and copy clone work and count as recently used', async () => {
@@ -625,15 +660,12 @@ t('gits: open, copy link and copy clone work and count as recently used', async 
   await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
   await a.page.click('#gSave');
   await a.app.evaluate(({ shell }) => { global.__opened = []; shell.openExternal = async u => { global.__opened.push(u); }; });
-  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText());
-  try {
-    await a.page.click('[data-rlink]');
-    await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
-    assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'https://github.com/openai/whisper');
-    await a.page.click('[data-rclone]');
-    await a.page.waitForFunction(() => /Download command/.test(document.querySelector('#toastText').textContent));
-    assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'git clone https://github.com/openai/whisper.git');
-  } finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
+  await a.page.click('[data-rlink]');
+  await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
+  assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'https://github.com/openai/whisper');
+  await a.page.click('[data-rclone]');
+  await a.page.waitForFunction(() => /Download command/.test(document.querySelector('#toastText').textContent));
+  assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), 'git clone https://github.com/openai/whisper.git');
   await a.page.click('[data-rgo]');
   await sleep(200);
   assert.deepEqual(await a.app.evaluate(() => global.__opened), ['https://github.com/openai/whisper']);
@@ -643,7 +675,7 @@ t('gits: open, copy link and copy clone work and count as recently used', async 
   await a.page.click('[data-rstar]');
   await a.page.click('[data-view="fav"]');
   assert.equal(await a.page.locator('.repo-card').count(), 1);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('search is universal: finds gits from the prompts side and prompts from the gits side', async () => {
@@ -666,7 +698,7 @@ t('search is universal: finds gits from the prompts side and prompts from the gi
   assert.equal(await a.page.locator('.repo-card').count(), 1);
   await a.page.click('[data-view="all"]');
   assert.equal(await a.page.inputValue('#q'), '');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('gits: deleting a git jar moves its gits; deleting a git asks first', async () => {
@@ -690,7 +722,7 @@ t('gits: deleting a git jar moves its gits; deleting a git asks first', async ()
   await a.page.click('#gvDelYes');
   await waitSaved(a.file, l => l.repos.length === 0);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 /* ---------- websites ---------- */
@@ -713,8 +745,9 @@ const SITE_FILES = {
   '/icon.png': ['image/png', makePng(128, 128, [31, 34, 48])],
 };
 const site = require('http').createServer((req, res) => {
-  const f = SITE_FILES[req.url.split('?')[0]];
-  res.writeHead(f ? 200 : 404, { 'content-type': f ? f[0] : 'text/plain' }); res.end(f ? f[1] : 'nope');
+  const p = req.url.split('?')[0], f = SITE_FILES[p === '/slow-page' ? '/page' : p];
+  if (p === '/busy') { res.writeHead(503); res.end(); return; }
+  setTimeout(() => { res.writeHead(f ? 200 : 404, { 'content-type': f ? f[0] : 'text/plain' }); res.end(f ? f[1] : 'nope'); }, p === '/slow-page' ? 4000 : 0);
 });
 const siteReady = new Promise(r => site.listen(0, '127.0.0.1', r));
 const S = p => 'http://127.0.0.1:' + site.address().port + p;
@@ -733,10 +766,9 @@ async function fakeBookmarks() {
   } }));
   return dir;
 }
-async function withClipboard(a, text, fn) {
-  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText());
-  try { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), text); await fn(); }
-  finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
+async function withClipboard(a, text, fn) { /* the stand-in clipboard (test/launch.cjs) */
+  await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), text);
+  await fn();
 }
 const imgLoaded = (page, sel) => page.waitForFunction(s => { const i = document.querySelector(s); return i && i.complete && i.naturalWidth > 0; }, sel);
 
@@ -762,7 +794,7 @@ t('add menu: one button, keys 1/2/3, Esc closes, Ctrl+N opens it', async () => {
     await a.page.waitForSelector('#gitEditOverlay.open');
   });
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('smart add: a copied link is offered on top; 1 still adds a prompt; a GitHub link goes to Git', async () => {
@@ -794,7 +826,7 @@ t('smart add: a copied link is offered on top; 1 still adds a prompt; a GitHub l
     await a.page.waitForFunction(() => document.querySelector('#gTitle').value === 'whisper');
   });
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('websites: paste a link, title/description/pictures fill in, save, still there after restart', async () => {
@@ -822,7 +854,7 @@ t('websites: paste a link, title/description/pictures fill in, save, still there
   assert.ok(fs.statSync(path.join(imgDir, s.image)).size < 60000, 'preview is shrunk');
   assert.equal(readLib(a.file).prompts.length, 11, 'prompts untouched');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
   const b = await launch(a.dataDir);
   await b.page.click('[data-section="sites"]');
   assert.equal(await b.page.locator('.site-card').count(), 1);
@@ -832,7 +864,7 @@ t('websites: paste a link, title/description/pictures fill in, save, still there
   assert.equal(await b.page.textContent('#svNote'), 'For thumbnails');
   await imgLoaded(b.page, '#svPic img');
   assert.deepEqual(b.errors, []);
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('websites: a page without details gets the site name; the same site twice is refused; a GitHub link is offered to Git', async () => {
@@ -853,12 +885,14 @@ t('websites: a page without details gets the site name; the same site twice is r
   assert.equal(await a.page.evaluate(() => window.__pj.lib.sites.length), 1);
   await a.page.fill('#sUrl', 'https://github.com/openai/whisper');
   await a.page.waitForSelector('#sGitOffer:not([hidden])');
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#sLookup').textContent));
+  assert.deepEqual(await a.app.evaluate(() => global.__stoodIn), ['https://github.com/openai/whisper'], 'the local stand-in answered, not github.com');
   await a.page.click('#sToGit');
   await a.page.waitForSelector('#gitEditOverlay.open');
   assert.equal(await a.page.inputValue('#gUrl'), 'https://github.com/openai/whisper');
   await a.page.fill('#gUrl', S('/page'));
   await a.page.waitForSelector('#gSiteOffer:not([hidden])');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('websites: open and copy link count as recently used; search finds them from Prompts; favorites work', async () => {
@@ -872,12 +906,9 @@ t('websites: open and copy link count as recently used; search finds them from P
   await a.app.evaluate(({ shell }) => { global.__opened = []; shell.openExternal = async u => { global.__opened.push(u); }; });
   await a.page.click('[data-sgo]');
   assert.deepEqual(await a.app.evaluate(() => global.__opened), [S('/page')]);
-  const before = await a.app.evaluate(({ clipboard }) => clipboard.readText());
-  try {
-    await a.page.click('[data-slink]');
-    await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
-    assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), S('/page'));
-  } finally { await a.app.evaluate(({ clipboard }, s) => clipboard.writeText(s), before); }
+  await a.page.click('[data-slink]');
+  await a.page.waitForFunction(() => /Link copied/.test(document.querySelector('#toastText').textContent));
+  assert.equal(await a.app.evaluate(({ clipboard }) => clipboard.readText()), S('/page'));
   await a.page.click('[data-view="recent"]');
   assert.equal(await a.page.locator('.site-card').count(), 1);
   await a.page.click('[data-sstar]');
@@ -888,7 +919,7 @@ t('websites: open and copy link count as recently used; search finds them from P
   assert.equal(await a.page.locator('.group-title', { hasText: 'Websites' }).count(), 1);
   assert.equal(await a.page.locator('.site-card').count(), 1);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('import bookmarks: folders become jars, links come in, details fill in by themselves', async () => {
@@ -922,20 +953,20 @@ t('import bookmarks: folders become jars, links come in, details fill in by them
   assert.match(await a.page.textContent('#iSum'), /2 already saved will be skipped/);
   assert.ok(await a.page.isDisabled('#iGo'));
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('import bookmarks: a restart finishes the fill-in that was still waiting', async () => {
   const a = await launch();
   await siteReady;
-  kill(a.app);
+  await kill(a.app);
   const lib = readLib(a.file);
-  lib.sites = [{ id: 'w1', url: S('/learn'), title: '127.0.0.1', jarId: 's-tools', needsInfo: true, created: 1 }];
+  lib.sites = [{ id: 'w1', url: S('/learn'), title: '127.0.0.1', autoTitle: true, jarId: 's-tools', needsInfo: true, created: 1 }];
   fs.writeFileSync(a.file, JSON.stringify(lib));
   const b = await launch(a.dataDir);
   await waitSaved(b.file, l => l.sites[0].needsInfo === false);
   assert.equal(readLib(b.file).sites[0].title, 'Learn & grow');
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('backup carries website pictures; restore puts them back', async () => {
@@ -969,12 +1000,12 @@ t('backup carries website pictures; restore puts them back', async () => {
   await waitSaved(a.file, l => l.sites[0].fav === true);
   assert.ok(!('siteImages' in readLib(a.file)), 'library.json still holds no pictures');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('an older library file (0.2.0, no websites) opens with the starter website jars', async () => {
   const a = await launch();
-  kill(a.app);
+  await kill(a.app);
   const lib = readLib(a.file); delete lib.siteJars; delete lib.sites;
   fs.writeFileSync(a.file, JSON.stringify(lib));
   const b = await launch(a.dataDir);
@@ -985,7 +1016,7 @@ t('an older library file (0.2.0, no websites) opens with the starter website jar
   await b.page.click('[data-section="prompts"]');
   assert.equal(await b.page.locator('.card').count(), 11);
   assert.deepEqual(b.errors, []);
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('typed text is never thrown away without asking: Escape, the X and a click outside ask first', async () => {
@@ -1013,7 +1044,7 @@ t('typed text is never thrown away without asking: Escape, the X and a click out
   await a.page.waitForSelector('#editOverlay.open', { state: 'hidden' });
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.some(p => p.title === 'Half written')), false);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('search: title matches come first; Enter goes to the first result main button', async () => {
@@ -1027,7 +1058,7 @@ t('search: title matches come first; Enter goes to the first result main button'
   await a.page.keyboard.press('Enter');
   assert.equal(await a.page.evaluate(() => document.activeElement === document.querySelector('#grid .card .cbtn')), true);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('right-click on a card offers its actions; Move to jar moves it', async () => {
@@ -1044,7 +1075,7 @@ t('right-click on a card offers its actions; Move to jar moves it', async () => 
   const labels = await a.app.evaluate(() => global.__menu.map(i => i.label || '-'));
   assert.ok(labels.includes('Edit…') && labels.includes('Move to jar') && labels.includes('Delete…'), labels.join(', '));
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 /* PromptJar's own messages (About, updates) are drawn by the page, never as Windows message boxes */
@@ -1096,14 +1127,15 @@ t('About is a PromptJar window: version, library, update line, licences, and it 
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
   await a.page.keyboard.press('Escape');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('update found: it downloads by itself, then Restart to update with See what is new; About shows each step', async () => {
   const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', notes: FAKE_NOTES, autoDelay: 600000 }) });
   await menuClick(a, 'about');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
-  assert.equal(await a.page.textContent('.about-upd-text'), 'PromptJar checks for updates each time it starts.');
+  assert.equal(await a.page.textContent('.about-upd-text'), '', 'nothing checked yet: the switch says enough');
+  assert.equal(await a.page.isChecked('[data-dlg-auto]'), true);
   await a.page.click('[data-dlg-answer="check"]');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-checking');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-downloading');
@@ -1133,7 +1165,7 @@ t('update found: it downloads by itself, then Restart to update with See what is
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready');
   await a.page.keyboard.press('Escape');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('before updating, What is new lists every version since the installed one, also when GitHub answers late, and it scrolls', async () => {
@@ -1157,7 +1189,7 @@ t('before updating, What is new lists every version since the installed one, als
   const low = await a.page.$eval('#dlgOverlay .modal', m => { m.scrollTop = 0; const b = m.querySelector('.modal-actions .btn').getBoundingClientRect(); const inView = b.top >= 0 && b.bottom <= innerHeight; m.scrollTop = 1e6; return { inView, scrolled: m.scrollTop, wide: m.scrollWidth <= m.clientWidth }; });
   assert.ok(low.inView && low.scrolled > 0 && low.wide, JSON.stringify(low));
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
   /* closed while GitHub is still being asked: the late answer opens nothing */
   const b = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, changelog: FAKE_LOG, changelogDelay: 3000 }) });
   await b.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
@@ -1166,7 +1198,7 @@ t('before updating, What is new lists every version since the installed one, als
   await b.page.keyboard.press('Escape');
   await sleep(3500);
   assert.equal(await b.page.$('#dlgOverlay.open'), null);
-  kill(b.app);
+  await kill(b.app);
   /* one version with 5 items and the general line: 5 items, the general line apart */
   const five = [1, 2, 3, 4, 5].map(i => 'Item ' + i);
   const c = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 300, notes: five.concat(GENERAL).map(i => '- ' + i).join('\n') }) });
@@ -1174,7 +1206,7 @@ t('before updating, What is new lists every version since the installed one, als
   await c.page.click('[data-dlg-answer="news"]');
   await c.page.waitForSelector('#dlgOverlay.open .dlg-k-update');
   assert.deepEqual(await newsShown(c.page), { title: 'What’s new in 9.9.0', versions: [], items: five, general: [GENERAL] });
-  kill(c.app);
+  await kill(c.app);
 });
 
 t('a downloaded update installs when PromptJar closes after Later; Restart to update installs and opens it again', async () => {
@@ -1184,7 +1216,7 @@ t('a downloaded update installs when PromptJar closes after Later; Restart to up
     await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
     return { ...a, installs: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l)) : []) };
   };
-  const exit = a => Promise.race([new Promise(r => a.app.process().once('exit', () => r(true))), sleep(8000).then(() => false)]);
+  const exit = a => exited(a.app, 8000);
   /* [silent, open again afterwards] */
   const a = await start();
   await a.page.click('[data-dlg-answer="later"]');
@@ -1241,7 +1273,7 @@ t('portable copy: the automatic check says a new version is out, with its notes,
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
   assert.match(await a.page.textContent('.about-upd-text'), /9\.9\.0 is out\. This portable copy doesn’t update itself/);
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('portable copy: What is new lists every version since this one', async () => {
@@ -1255,7 +1287,7 @@ t('portable copy: What is new lists every version since this one', async () => {
   await sleep(2500);
   assert.equal(await a.page.$('#dlgOverlay.open'), null, 'offered once');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('the automatic check downloads quietly and then offers Restart to update', async () => {
@@ -1267,24 +1299,24 @@ t('the automatic check downloads quietly and then offers Restart to update', asy
   assert.ok(await a.page.$('[data-dlg-answer="github"]'));
   await a.page.keyboard.press('Escape');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('up to date and could-not-check messages are PromptJar windows too', async () => {
   const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '0.0.0-same', autoDelay: 600000 }) });
   const ver = await a.app.evaluate(({ app }) => app.getVersion());
-  kill(a.app);
+  await kill(a.app);
   const b = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: ver, autoDelay: 600000 }) });
   await menuClick(b, 'check-updates');
   await b.page.waitForSelector('#dlgOverlay.open .dlg-k-ok');
   assert.match(await dlgText(b.page), /up to date/);
   await b.page.click('[data-dlg-answer="ok"]');
-  kill(b.app);
+  await kill(b.app);
   const c = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ fail: 'getaddrinfo ENOTFOUND github.com', autoDelay: 600000 }) });
   await menuClick(c, 'check-updates');
   await c.page.waitForSelector('#dlgOverlay.open .dlg-k-warn');
   assert.match(await dlgText(c.page), /couldn’t reach GitHub/);
-  kill(c.app);
+  await kill(c.app);
 });
 
 t('after an update, the first start shows every version since the old one, once; About and Help open the same list again; never on a fresh install', async () => {
@@ -1293,14 +1325,14 @@ t('after an update, the first start shows every version since the old one, once;
   const ver = await f.app.evaluate(({ app }) => app.getVersion());
   await sleep(1500);
   assert.equal(await f.page.$('#dlgOverlay.open'), null);
-  kill(f.app);
+  await kill(f.app);
   assert.equal(JSON.parse(fs.readFileSync(path.join(fresh, 'promptjar-settings.json'), 'utf8')).lastVersion, ver);
   /* what the shipped CHANGELOG says, newest first */
   const log = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').split(/^## /m).slice(1).map(s => ({ version: s.split(' ')[0], items: s.split(/\r?\n/).filter(l => l.startsWith('- ')).map(l => l.slice(2)) }));
   const since = v => { const newer = log.slice(0, log.findIndex(c => c.version === v)).map(c => ({ ...c, items: c.items.filter(i => i !== GENERAL) })).filter(c => c.items.length);
     return { title: 'What’s new since ' + v, versions: newer.map(c => 'Version ' + c.version), items: newer.flatMap(c => c.items), general: [GENERAL] }; };
   assert.ok(since('0.4.0').versions.length >= 2);
-  const own = { title: 'What’s new in ' + ver, versions: [], items: log[0].items, general: [] };
+  const own = { title: 'What’s new in ' + ver, versions: [], items: log[0].items.filter(i => i !== GENERAL || log[0].items.length === 1), general: log[0].items.length > 1 && log[0].items.includes(GENERAL) ? [GENERAL] : [] };
   for (const [before, want] of [
     [{ autoUpdate: true, lastVersion: '0.4.0' }, since('0.4.0')], /* several versions skipped */
     [{ autoUpdate: true }, since('0.3.0')], /* 0.3.0 had no lastVersion */
@@ -1314,7 +1346,7 @@ t('after an update, the first start shows every version since the old one, once;
     assert.match(await dlgText(a.page), new RegExp('Welcome to PromptJar ' + ver.replace(/\./g, '\\.')));
     assert.deepEqual(await newsShown(a.page), want);
     await a.page.click('[data-dlg-answer="ok"]');
-    kill(a.app);
+    await kill(a.app);
     const b = await launch(null, null, profile);
     await sleep(1500);
     assert.equal(await b.page.$('#dlgOverlay.open'), null);
@@ -1327,7 +1359,7 @@ t('after an update, the first start shows every version since the old one, once;
     await b.page.waitForSelector('#dlgOverlay.open .dlg-k-updated');
     assert.deepEqual(await newsShown(b.page), want, 'and from About');
     assert.deepEqual(b.errors, []);
-    kill(b.app);
+    await kill(b.app);
   }
 });
 
@@ -1356,7 +1388,7 @@ t('theme button cycles Match Windows, Light, Dark and is remembered', async () =
   await waitBg(a.page, DARK_BG);
   assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor()), '#16171D');
   assert.deepEqual(a.errors, []);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('theme menu click changes the page live, and Match Windows follows the system', async () => {
@@ -1376,7 +1408,7 @@ t('theme menu click changes the page live, and Match Windows follows the system'
   await a.page.emulateMedia({ colorScheme: 'light' });
   await waitBg(a.page, LIGHT_BG);
   assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Match Windows');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('dark focus is one thin cream ring (search and every control)', async () => {
@@ -1389,7 +1421,7 @@ t('dark focus is one thin cream ring (search and every control)', async () => {
   assert.deepEqual(await ring('.search'), ['2px', '2px']);
   await a.page.focus('#themeBtn'); await a.page.keyboard.press('Shift+Tab'); await a.page.keyboard.press('Tab');
   assert.deepEqual(await ring('#themeBtn'), ['2px', '2px']);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('the selected jar edit pencil shows fully when it has keyboard focus', async () => {
@@ -1399,7 +1431,7 @@ t('the selected jar edit pencil shows fully when it has keyboard focus', async (
   await a.page.keyboard.press('Tab');
   const o = await a.page.evaluate(() => { const e = document.activeElement; return [e.classList.contains('jar-edit'), getComputedStyle(e).opacity]; });
   assert.deepEqual(o, [true, '1']);
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('a junk theme in the settings file opens as Match Windows', async () => {
@@ -1409,7 +1441,7 @@ t('a junk theme in the settings file opens as Match Windows', async () => {
   const a = await launch(null, null, profile);
   assert.equal(await a.page.getAttribute('#themeBtn', 'title'), 'Theme: Match Windows');
   assert.equal(await themeChecked(a), 'system');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('a message never covers a half-typed form: it waits until the form closes', async () => {
@@ -1422,7 +1454,7 @@ t('a message never covers a half-typed form: it waits until the form closes', as
   assert.equal(await a.page.inputValue('#eName'), 'Half typed');
   await a.page.click('#editOverlay [data-close]:not(.x)');
   await a.page.waitForSelector('#dlgOverlay.open .dlg-k-about');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('test runs stay out of the way: the window is visible but never focused; the optional quiet switch makes it see-through and unfocusable', async () => {
@@ -1430,10 +1462,10 @@ t('test runs stay out of the way: the window is visible but never focused; the o
   const settle = async (a, opacity) => { let w; for (let i = 0; i < 100; i++) { w = await look(a); if (w.visible && w.opacity === opacity) break; await sleep(100); } return w; }; /* shown on ready-to-show, opaque once it is behind the others */
   const a = await launch(null, { PROMPTJAR_TEST_QUIET: '' });
   assert.deepEqual(await settle(a, 1), { visible: true, opacity: 1, focusable: true, focused: false });
-  kill(a.app);
+  await kill(a.app);
   const b = await launch(null, { PROMPTJAR_TEST_QUIET: '1' });
   assert.deepEqual(await settle(b, 0), { visible: true, opacity: 0, focusable: false, focused: false });
-  kill(b.app);
+  await kill(b.app);
 });
 
 /* ---------- first-run tour ---------- */
@@ -1466,7 +1498,7 @@ t('tour: a fresh install shows it once; Next walks five real controls; Let’s g
   const b = await launch(a.dataDir, { PROMPTJAR_TEST_NO_TOUR: '' }, profile);
   await sleep(800);
   assert.equal(await b.page.locator('#tourOverlay.open').count(), 0, 'shown once only');
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('side panel: opens beside the cards and marks the card; Edit keeps it open and up to date; Escape closes it', async () => {
@@ -1512,7 +1544,7 @@ t('side panel: opens beside the cards and marks the card; Edit keeps it open and
   const b = await launch(a.dataDir, {}, prof);
   assert.ok(await b.page.locator('#grid.list').count(), 'list layout after a restart');
   assert.equal(await b.page.getAttribute('[data-layout="list"]', 'aria-pressed'), 'true');
-  kill(b.app);
+  await kill(b.app);
 });
 
 t('no title bar: no menu row, and the top strip drags the window', async () => {
@@ -1520,7 +1552,7 @@ t('no title bar: no menu row, and the top strip drags the window', async () => {
   const overlay = await a.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return w.isMenuBarVisible(); });
   assert.equal(overlay, false, 'no menu bar row');
   assert.equal(await a.page.evaluate(() => getComputedStyle(document.querySelector('.topbar')).webkitAppRegion || getComputedStyle(document.querySelector('.topbar')).getPropertyValue('-webkit-app-region')), 'drag');
-  kill(a.app);
+  await kill(a.app);
 });
 
 t('tour: Escape or Skip closes it at once; Help > Take the tour and About replay it; never after an update', async () => {
@@ -1539,29 +1571,740 @@ t('tour: Escape or Skip closes it at once; Help > Take the tour and About replay
   await a.page.click('[data-dlg-tour]');
   await a.page.waitForSelector('#tourOverlay.open');
   assert.equal(await a.page.locator('#dlgOverlay.open').count(), 0);
-  kill(a.app);
+  await kill(a.app);
   /* an existing user (settings file from 0.4.0) updating: no tour */
   const profile = path.join(tmp, 'tour-update'); fs.mkdirSync(profile, { recursive: true });
   fs.writeFileSync(path.join(profile, 'promptjar-settings.json'), JSON.stringify({ lastVersion: '0.4.0' }));
   const b = await launch(null, { PROMPTJAR_TEST_NO_TOUR: '' }, profile);
   await sleep(1500);
   assert.equal(await b.page.locator('#tourOverlay.open').count(), 0, 'no tour after an update');
-  kill(b.app);
+  await kill(b.app);
 });
 
-/* optional filter: `npm run test:desktop -- gits backup` runs only tests whose name contains any of the words (case-insensitive) */
-const words = process.argv.slice(2).map(w => w.toLowerCase());
+/* ---------- 0.5.3: the technical audit of 2026-12-27 ---------- */
+const libNow = a => a.page.evaluate(() => JSON.parse(JSON.stringify(window.__pj.lib)));
+const askTitle = (a, re) => a.page.waitForFunction(s => { const o = document.querySelector('#askOverlay.open #askTitle'); return o && new RegExp(s).test(o.textContent); }, re.source);
+const toastSays = (a, re) => a.page.waitForFunction(s => new RegExp(s).test(document.querySelector('#toastText').textContent), re.source);
+
+t('closing while a failed save is tried again: a change made meanwhile is saved too', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ ipcMain }) => {
+    const real = ipcMain._invokeHandlers.get('pj:save'); let k = 0;
+    ipcMain.removeHandler('pj:save');
+    ipcMain.handle('pj:save', async (...x) => { k++; if (k === 1) return { ok: false, error: 'locked' }; await new Promise(r => setTimeout(r, 1000)); return real(...x); });
+  });
+  await a.page.click('[data-star="starter-2"]');
+  await a.page.waitForSelector('#saved.error');
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await sleep(300); /* the second try is running */
+  await a.page.click('[data-star="starter-4"]');
+  assert.ok(await exited(a.app, 12000), 'it closes');
+  assert.deepEqual(readLib(a.file).prompts.filter(p => ['starter-2', 'starter-4'].includes(p.id)).map(p => p.fav), [true, true]);
+});
+
+t('closing while a failed save is tried again: a form opened meanwhile keeps the window', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ ipcMain }) => {
+    let k = 0; ipcMain.removeHandler('pj:save');
+    ipcMain.handle('pj:save', async () => { k++; if (k === 1) return { ok: false, error: 'locked' }; await new Promise(r => setTimeout(r, 1200)); return { ok: true }; });
+  });
+  await a.page.click('[data-star="starter-2"]');
+  await a.page.waitForSelector('#saved.error');
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await sleep(150);
+  await pick(a.page, 'prompt'); await a.page.fill('#eName', 'Half typed');
+  await a.page.waitForSelector('#editOverlay.open .discard-zone:not([hidden])');
+  assert.equal(await a.page.inputValue('#eName'), 'Half typed');
+  await kill(a.app);
+});
+
+t('a cancelled Save never saves the next form (gits and websites)', async () => {
+  const a = await launch();
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/slow/one'); await a.page.press('#gUrl', 'Enter');
+  await sleep(200);
+  await a.page.click('#gitEditOverlay .modal-actions [data-close]');
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/other/half'); await a.page.fill('#gTitle', 'Half typed');
+  await sleep(2200);
+  assert.equal((await libNow(a)).repos.length, 0);
+  assert.equal(await a.page.inputValue('#gTitle'), 'Half typed');
+  assert.ok(await a.page.locator('#gitEditOverlay.open').count());
+  await a.page.click('#gSave'); /* and the form itself still saves */
+  await a.page.waitForFunction(() => window.__pj.lib.repos.length === 1);
+  await siteReady;
+  await slowDown(a, 'pj:site-info', 1500);
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/page')); await a.page.press('#sUrl', 'Enter');
+  await sleep(200);
+  await a.page.click('#siteEditOverlay .modal-actions [data-close]');
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/learn')); await a.page.fill('#sTitle', 'Half typed site');
+  await sleep(1800);
+  assert.equal((await libNow(a)).sites.length, 0);
+  assert.equal(await a.page.inputValue('#sTitle'), 'Half typed site');
+  await kill(a.app);
+});
+
+t('library changed somewhere else: both versions are kept, whichever is chosen, and closing asks first', async () => {
+  const other = f => { const l = readLib(f); l.prompts = [{ ...l.prompts[0], title: 'From the other PC' }]; fs.writeFileSync(f, JSON.stringify(l)); };
+  const copy = (a, label) => readLib(path.join(a.dataDir, fs.readdirSync(a.dataDir).find(n => n.startsWith('library.' + label + '-'))));
+  /* keep what is on screen */
+  const a = await launch();
+  await sleep(300); other(a.file);
+  await a.page.click('[data-star="starter-2"]');
+  await askTitle(a, /changed somewhere else/);
+  assert.equal(readLib(a.file).prompts[0].title, 'From the other PC', 'nothing written before the answer');
+  /* closed without an answer: still nothing written, and the X of the window asks again */
+  await a.page.keyboard.press('Escape');
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await askTitle(a, /changed somewhere else/);
+  await a.page.click('#askNo');
+  await waitSaved(a.file, l => l.prompts.length === 11);
+  assert.equal(copy(a, 'other-version').prompts[0].title, 'From the other PC');
+  await closeNormally(a.app);
+  /* open the other version */
+  const b = await launch();
+  await sleep(300); other(b.file);
+  await b.page.click('[data-star="starter-2"]');
+  await askTitle(b, /changed somewhere else/);
+  await b.page.click('#askYes');
+  await b.page.waitForFunction(() => window.__pj.lib.prompts.length === 1);
+  assert.equal(await b.page.locator('.card h3', { hasText: 'From the other PC' }).count(), 1);
+  assert.equal(copy(b, 'this-version').prompts.find(p => p.id === 'starter-2').fav, true);
+  const was = readLib(b.file).prompts[0].fav;
+  await b.page.click('[data-star]'); /* saving works again */
+  await waitSaved(b.file, l => l.prompts.length === 1 && l.prompts[0].fav === !was);
+  await closeNormally(b.app);
+});
+
+t('library changed somewhere else while a form is open: the question waits, the typing stays', async () => {
+  const a = await launch();
+  await sleep(300);
+  await slowDown(a, 'pj:save', 2500); /* the answer comes when the form is already open */
+  const l = readLib(a.file); l.prompts.pop(); fs.writeFileSync(a.file, JSON.stringify(l));
+  await a.page.click('[data-star="starter-2"]');
+  await pick(a.page, 'prompt'); await a.page.fill('#eName', 'Still here');
+  await a.page.waitForSelector('#saved.error');
+  await sleep(300);
+  assert.equal(await a.page.inputValue('#eName'), 'Still here');
+  assert.ok(await a.page.locator('#editOverlay.open').count());
+  await a.page.click('#editOverlay .modal-actions [data-close]');
+  await askTitle(a, /changed somewhere else/);
+  await kill(a.app);
+});
+
+t('restore: if the restored library can not be saved, the old one stays on screen', async () => {
+  const a = await launch();
+  await twoPromptBackup(a);
+  await a.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('pj:save'); ipcMain.handle('pj:save', async () => ({ ok: false, error: 'The disk is full.' })); });
+  await askRestore(a);
+  await a.page.click('#askYes');
+  await askTitle(a, /Nothing was replaced/);
+  assert.equal((await libNow(a)).prompts.length, 11);
+  await kill(a.app);
+});
+
+t('closing waits for a backup that is still being written', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ ipcMain }) => { global.done = false; ipcMain.removeHandler('pj:export'); ipcMain.handle('pj:export', async () => { await new Promise(r => setTimeout(r, 1500)); global.done = true; return { ok: true, name: 'x.json' }; }); });
+  await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
+  await sleep(200);
+  const t0 = Date.now();
+  await closeNormally(a.app);
+  assert.ok(Date.now() - t0 > 1000, 'it waited');
+});
+
+t('a page crash opens the page again with the saved library and says so', async () => {
+  const a = await launch();
+  await a.page.click('[data-star="starter-2"]');
+  await waitSaved(a.file, l => l.prompts.find(p => p.id === 'starter-2').fav);
+  await a.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); });
+  let title = '';
+  for (let i = 0; i < 60 && !/start its page again\|11/.test(title); i++) { await sleep(150); title = await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript('(document.querySelector("#dlgOverlay.open #dlgTitle") || {}).textContent + "|" + document.querySelectorAll("#grid .card").length')).catch(() => ''); }
+  assert.match(title, /start its page again\|11/);
+  await kill(a.app);
+});
+
+t('changing the link takes out the old title and description, never what was typed', async () => {
+  await siteReady;
+  const a = await launch();
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/page'));
+  await a.page.waitForFunction(() => document.querySelector('#sDesc').value === 'Free fonts for video titles');
+  await a.page.fill('#sTitle', 'My own title');
+  await a.page.fill('#sUrl', S('/missing'));
+  await a.page.waitForSelector('#sLookup.warn');
+  assert.deepEqual([await a.page.inputValue('#sTitle'), await a.page.inputValue('#sDesc')], ['My own title', '']);
+  await a.page.fill('#sUrl', 'https://a.example/?q=' + 'x'.repeat(2100));
+  await a.page.waitForFunction(() => /too long/.test(document.querySelector('#sLookup').textContent));
+  assert.equal((await a.page.inputValue('#sUrl')).length, 2121, 'nothing is cut off');
+  await kill(a.app);
+});
+
+t('a renamed GitHub project is saved under its new name with its stars, and spotted as a duplicate', async () => {
+  const a = await launch();
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/old/name');
+  await a.page.waitForFunction(() => /called neworg\/newname now/.test(document.querySelector('#gLookup').textContent));
+  await a.page.click('#gSave');
+  await a.page.waitForFunction(() => window.__pj.lib.repos.length === 1);
+  const r = (await libNow(a)).repos[0];
+  assert.deepEqual([r.owner, r.repo, r.stars], ['neworg', 'newname', 77]);
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/old/name');
+  await a.page.waitForSelector('#gDup:not([hidden])');
+  await kill(a.app);
+});
+
+t('switching form keeps what was typed; "Show saved one" asks before throwing it away', async () => {
+  await siteReady;
+  const a = await launch();
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', S('/learn')); await a.page.fill('#gNote', 'Why I saved it');
+  await a.page.click('#gToSite');
+  assert.equal(await a.page.inputValue('#sNote'), 'Why I saved it');
+  await a.page.waitForSelector('#sLookup.ok');
+  await a.page.click('#sSave');
+  await a.page.waitForFunction(() => window.__pj.lib.sites.length === 1);
+  await pick(a.page, 'site');
+  await a.page.fill('#sNote', 'Another note'); await a.page.fill('#sUrl', S('/learn'));
+  await a.page.click('#sDupOpen');
+  await a.page.click('#siteEditOverlay .discard-zone:not([hidden]) [data-keep]');
+  assert.equal(await a.page.inputValue('#sNote'), 'Another note');
+  await a.page.click('#sDupOpen');
+  await a.page.click('#siteEditOverlay .discard-zone:not([hidden]) [data-discard]');
+  await a.page.waitForSelector('#siteViewOverlay.open');
+  await pick(a.page, 'site'); /* only a link: nothing to ask */
+  await a.page.fill('#sUrl', S('/learn'));
+  await a.page.click('#sDupOpen');
+  await a.page.waitForSelector('#siteEditOverlay:not(.open)', { state: 'attached' });
+  await kill(a.app);
+});
+
+t('editing a bookmark while its details are fetched keeps both the edit and the details', async () => {
+  await siteReady;
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = [{ id: 's1', url: S('/slow-page'), title: 'Mine', jarId: 's-tools', needsInfo: true }];
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('[data-section="sites"]');
+  await a.page.click('[data-sopen="s1"]'); await a.page.click('#svEdit');
+  assert.equal((await libNow(a)).sites[0].needsInfo, true, 'the form is open before the details arrive');
+  await a.page.waitForFunction(() => window.__pj.lib.sites[0].description, null, { timeout: 15000 });
+  await a.page.fill('#sNote', 'my note'); await a.page.click('#sSave');
+  await a.page.waitForFunction(() => window.__pj.lib.sites[0].note === 'my note');
+  const s = (await libNow(a)).sites[0];
+  assert.deepEqual([s.title, s.description, !!s.image, s.needsInfo], ['Mine', 'Free fonts for video titles', true, false]);
+  await kill(a.app);
+});
+
+t('bookmark details that can not be fetched: PromptJar says how many and tries again when asked', async () => {
+  await siteReady;
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = [{ id: 's1', url: S('/comes-back'), title: '127.0.0.1', jarId: 's-tools', needsInfo: true }];
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('[data-section="sites"]');
+  await a.page.waitForFunction(() => /Couldn’t get the details of 1 website/.test(document.querySelector('#fillText').textContent), null, { timeout: 15000 });
+  assert.equal((await libNow(a)).sites[0].needsInfo, true, 'still waiting for the next start');
+  SITE_FILES['/comes-back'] = ['text/html', '<title>Back</title><meta name="description" content="Here again">'];
+  await a.page.click('#fillPause');
+  await a.page.waitForFunction(() => window.__pj.lib.sites[0].description === 'Here again');
+  assert.equal((await libNow(a)).sites[0].title, '127.0.0.1', 'a bookmark named like its address keeps that name');
+  await a.page.waitForSelector('#fillStatus', { state: 'hidden' });
+  await kill(a.app);
+});
+
+t('an unreadable bookmarks file is not shown as "no bookmarks"', async () => {
+  const dir = await fakeBookmarks();
+  fs.writeFileSync(path.join(dir, 'Google', 'Chrome', 'User Data', 'Default', 'Bookmarks'), '{ broken');
+  const a = await launch(null, { PROMPTJAR_BOOKMARKS_DIR: dir });
+  await a.page.click('[data-section="sites"]'); await a.page.click('#importBtn');
+  await a.page.waitForFunction(() => /couldn’t read the bookmarks/.test(document.querySelector('#iList').textContent));
+  await kill(a.app);
+});
+
+t('copying twice quickly brings the copy icon back; opening the same prompt again keeps the blanks', async () => {
+  const a = await launch();
+  await a.page.evaluate(() => { navigator.clipboard.writeText = async () => {}; });
+  await pick(a.page, 'prompt'); await a.page.fill('#eName', 'No blanks'); await a.page.fill('#eText', 'Just text'); await a.page.click('#eSave');
+  const b = a.page.locator('[data-copy]').first(), was = await b.innerHTML();
+  await b.click(); await sleep(400); await b.click();
+  await a.page.waitForFunction(() => !document.querySelector('.cbtn.done'), null, { timeout: 5000 });
+  assert.equal(await b.innerHTML(), was);
+  await a.page.click('[data-open="starter-1"]'); await a.page.fill('#b0', 'typed');
+  await a.page.click('[data-open="starter-1"]');
+  assert.equal(await a.page.inputValue('#b0'), 'typed');
+  await a.page.click('[data-open="starter-3"]'); await a.page.click('[data-open="starter-1"]');
+  assert.equal(await a.page.inputValue('#b0'), '');
+  await kill(a.app);
+});
+
+t('a link Windows can not open says so and does not count as used', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ shell }) => { shell.openExternal = async () => { throw new Error('no browser'); }; });
+  await pick(a.page, 'git'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper'); await a.page.waitForSelector('#gLookup.ok'); await a.page.click('#gSave');
+  await a.page.click('[data-rgo]');
+  await toastSays(a, /couldn’t open your browser/);
+  assert.equal((await libNow(a)).repos[0].lastUsed, 0);
+  await kill(a.app);
+});
+
+t('update: a failed download is told when its window was opened by hand; Later is not asked again by the automatic check', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 100, downloadFail: 'broken' }) });
+  await a.page.waitForFunction(() => true); await sleep(650);
+  await menuClick(a, 'check-updates');
+  await a.page.waitForFunction(() => /didn’t download/.test((document.querySelector('#dlgOverlay.open #dlgTitle') || {}).textContent || ''), null, { timeout: 8000 });
+  await kill(a.app);
+  const b = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 4500 }) });
+  await menuClick(b, 'check-updates');
+  await b.page.click('.dlg-k-ready [data-dlg-answer="later"]');
+  await sleep(4500);
+  assert.equal(await b.page.locator('#dlgOverlay.open').count(), 0);
+  await kill(b.app);
+});
+
+t('update: an installer that did not work is explained at the next start', async () => {
+  const profile = path.join(tmp, 'install-failed'), log = path.join(tmp, 'relaunch' + (++n));
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 100, stuck: true, installLog: log }) }, profile);
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  await a.page.click('[data-dlg-answer="restart"]');
+  assert.ok(await exited(a.app, 15000));
+  assert.match(fs.readFileSync(log, 'utf8'), /"relaunch"/, 'PromptJar opens again by itself');
+  const b = await launch(a.dataDir, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 100 }) }, profile);
+  await b.page.waitForFunction(() => /9\.9\.0 didn’t install/.test((document.querySelector('#dlgOverlay.open #dlgTitle') || {}).textContent || ''));
+  await b.page.click('[data-dlg-answer="later"]');
+  await sleep(1500);
+  assert.equal(await b.page.locator('#dlgOverlay.open').count(), 0, 'not offered again this time');
+  await kill(b.app);
+});
+
+t('About has the switch for automatic update checks, and it is remembered', async () => {
+  const profile = path.join(tmp, 'auto-switch'), env = { PROMPTJAR_TEST_UPDATE: JSON.stringify({ autoDelay: 600000 }) };
+  const a = await launch(null, env, profile);
+  await a.page.click('#aboutBtn');
+  await a.page.click('.about-auto');
+  await a.page.waitForFunction(() => !document.querySelector('[data-dlg-auto]').checked);
+  assert.equal(await a.page.isChecked('[data-dlg-auto]'), false);
+  await sleep(200); await kill(a.app);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profile, 'promptjar-settings.json'), 'utf8')).autoUpdate, false);
+});
+
+t('What’s new that never got on screen comes back at the next start', async () => {
+  const profile = path.join(tmp, 'news-twice'); fs.mkdirSync(profile, { recursive: true });
+  const f = path.join(profile, 'promptjar-settings.json');
+  fs.writeFileSync(f, JSON.stringify({ lastVersion: '0.4.0' }));
+  let noted = false; /* it is on record as due before it is on screen */
+  const watch = setInterval(() => { try { if (JSON.parse(fs.readFileSync(f, 'utf8')).newsDue === true) noted = true; } catch (e) { /* mid-write */ } }, 5);
+  const a = await launch(null, {}, profile);
+  clearInterval(watch); assert.ok(noted);
+  await kill(a.app);
+  fs.writeFileSync(f, JSON.stringify({ lastVersion: require('../package.json').version, updatedFrom: '0.4.0', newsDue: true })); /* closed before it showed */
+  const b = await launch(null, {}, profile);
+  await b.page.waitForSelector('#dlgOverlay.open .dlg-k-updated');
+  await sleep(200); await kill(b.app);
+  const c = await launch(null, {}, profile);
+  await sleep(1500);
+  assert.equal(await c.page.locator('#dlgOverlay.open').count(), 0, 'only once');
+  await kill(c.app);
+});
+
+t('a message from the app waits while you are typing in a blank', async () => {
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 600000 }) });
+  await a.page.click('[data-open="starter-1"]');
+  await a.page.locator('#b0').pressSequentially('home coffee', { delay: 20 });
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:dialog', { id: 99, kind: 'info', title: 'Hello', buttons: [{ id: 'ok', label: 'OK' }] }));
+  await sleep(500);
+  assert.equal(await a.page.locator('#dlgOverlay.open').count(), 0);
+  await a.page.waitForSelector('#dlgOverlay.open', { timeout: 6000 });
+  assert.equal(await a.page.inputValue('#b0'), 'home coffee');
+  await kill(a.app);
+});
+
+t('thousands of items: search stays quick, and scrolling brings the rest', async () => {
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = Array.from({ length: 3000 }, (_, i) => ({ id: 's' + i, url: 'https://ex' + i + '.example/', title: 'Site ' + i, description: 'words here ' + i, jarId: 's-tools', created: i }));
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('[data-section="sites"]');
+  assert.equal(await a.page.textContent('#count'), '3000');
+  const ms = await a.page.evaluate(() => { const q = document.querySelector('#q'), o = []; for (const v of ['s', 'si', 'sit', 'site']) { const t = performance.now(); q.value = v; q.dispatchEvent(new Event('input', { bubbles: true })); document.body.offsetHeight; o.push(performance.now() - t); } return o; });
+  console.log('     search with 3,000 websites: ' + ms.map(x => Math.round(x)).join(', ') + ' ms per letter');
+  assert.ok(Math.max(...ms.slice(1)) < 120, ms.join());
+  await a.page.click('[data-section="sites"]'); /* ends the search */
+  assert.equal(await a.page.inputValue('#q'), '');
+  for (let i = 0; i < 80 && await a.page.locator('#grid .card').count() < 3000; i++) await a.page.evaluate(async () => { const m = document.querySelector('.main'); m.scrollTop = m.scrollHeight; await new Promise(r => setTimeout(r, 30)); });
+  assert.equal(await a.page.locator('#grid .card').count(), 3000);
+  await kill(a.app);
+});
+
+t('a start whose load fails shows a stand-in that can not be changed or saved over the real library', async () => {
+  const a = await launch();
+  await waitSaved(a.file, l => l.prompts.length === 11);
+  const before = fs.readFileSync(a.file, 'utf8');
+  for (const how of ['throws', 'nothing']) {
+    await a.app.evaluate(({ ipcMain }, how) => { ipcMain.removeHandler('pj:load'); ipcMain.handle('pj:load', async () => { if (how === 'throws') throw new Error('no'); }); }, how);
+    await a.page.reload();
+    await a.page.waitForFunction(() => window.__pj && !document.body.classList.contains('loading'));
+    assert.equal(await a.page.locator('.card').count(), 0);
+    if (how === 'throws') assert.match(await a.page.textContent('#noticeText'), /couldn’t load your prompts/);
+    await pick(a.page, 'prompt');
+    await toastSays(a, /can’t save changes/);
+    assert.equal(await a.page.locator('.overlay.open').count(), 0);
+    /* a backup of the stand-in would hold nothing, and could replace a good one */
+    await a.app.evaluate(({ ipcMain }) => { global.__exports = 0; ipcMain.removeHandler('pj:export'); ipcMain.handle('pj:export', async () => { global.__exports++; return { ok: true, name: 'x' }; }); });
+    await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
+    await toastSays(a, /nothing to back up/);
+    assert.equal(await a.app.evaluate(() => global.__exports), 0);
+    await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+    await a.page.waitForFunction(() => /can’t replace it now/.test(document.querySelector('#askOverlay.open #askDetail').textContent));
+    await a.page.click('#askYes');
+    await sleep(700);
+    assert.equal(fs.readFileSync(a.file, 'utf8'), before, how);
+  }
+  await closeNormally(a.app);
+  assert.equal(fs.readFileSync(a.file, 'utf8'), before);
+});
+
+t('a backup saved through a folder shortcut can not replace the library itself', async () => {
+  const a = await launch();
+  await waitSaved(a.file, l => l.prompts.length === 11);
+  const link = path.join(tmp, 'shortcut' + (++n)); fs.symlinkSync(a.dataDir, link, 'junction');
+  const before = fs.readFileSync(a.file, 'utf8');
+  const r = await a.app.evaluate(async ({ dialog, ipcMain, BrowserWindow }, [f, lib]) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: f });
+    const wc = BrowserWindow.getAllWindows()[0].webContents;
+    return ipcMain._invokeHandlers.get('pj:export')({ sender: wc, senderFrame: wc.mainFrame }, JSON.parse(lib));
+  }, [path.join(link, 'LIBRARY.json'), before]);
+  assert.equal(r.ok, false); assert.match(r.error, /the file PromptJar works in/);
+  assert.equal(fs.readFileSync(a.file, 'utf8'), before);
+  fs.unlinkSync(link);
+  await kill(a.app);
+});
+
+t('Windows shutting down while two versions wait for a choice: neither is written over, and the next start says so', async () => {
+  const a = await launch();
+  await sleep(400);
+  const l = readLib(a.file); l.prompts = [{ ...l.prompts[0], title: 'From the other PC' }]; fs.writeFileSync(a.file, JSON.stringify(l));
+  await a.page.click('[data-star="starter-2"]');
+  await askTitle(a, /changed somewhere else/);
+  await a.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.emit('query-session-end', {}); w.emit('session-end', {}); });
+  /* what is on screen was already safe when the question came up: a real shutdown may give no time at all */
+  const held = p => fs.readdirSync(p).filter(x => x.startsWith('unsaved-version-'));
+  assert.equal(held(a.profile).length, 1);
+  assert.equal(readLib(path.join(a.profile, held(a.profile)[0])).prompts.find(p => p.id === 'starter-2').fav, true);
+  await kill(a.app);
+  assert.equal(readLib(a.file).prompts[0].title, 'From the other PC');
+  /* the next start also has a repair to tell about: both are said */
+  const l2 = readLib(a.file); l2.sites = [5]; fs.writeFileSync(a.file, JSON.stringify(l2));
+  const b = await launch(a.dataDir, {}, a.profile);
+  assert.match(await b.page.textContent('#noticeText'), /damaged.*before you chose which version to keep.*library\.this-version-/);
+  const copies = fs.readdirSync(a.dataDir).filter(x => x.startsWith('library.this-version-'));
+  assert.equal(copies.length, 1);
+  assert.equal(readLib(path.join(a.dataDir, copies[0])).prompts.find(p => p.id === 'starter-2').fav, true);
+  assert.deepEqual(held(a.profile), []);
+  assert.equal(await b.page.locator('.card').count(), 1);
+  await kill(b.app);
+});
+
+t('closing during a restore that fails keeps the window open with the reason', async () => {
+  const a = await launch();
+  await twoPromptBackup(a);
+  await a.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('pj:save'); ipcMain.handle('pj:save', async () => { await new Promise(r => setTimeout(r, 1500)); return { ok: false, error: 'The disk is full.' }; }); });
+  await askRestore(a);
+  await a.page.click('#askYes');
+  await sleep(200);
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await askTitle(a, /Nothing was replaced/);
+  await sleep(500);
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  await kill(a.app);
+});
+
+t('Save pressed, link changed, Save pressed again: the second one is saved', async () => {
+  const a = await launch();
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/slow/one'); await a.page.press('#gUrl', 'Enter');
+  await sleep(100);
+  await a.page.fill('#gUrl', 'https://github.com/openai/whisper'); await a.page.press('#gUrl', 'Enter');
+  await a.page.waitForFunction(() => window.__pj.lib.repos.length === 1);
+  await sleep(1700);
+  assert.deepEqual((await libNow(a)).repos.map(r => r.repo), ['whisper']);
+  await kill(a.app);
+});
+
+t('a saved git or website that gets another link: old filled-in details go or are asked about', async () => {
+  await siteReady;
+  const a = await launch();
+  await pick(a.page, 'git'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper'); await a.page.waitForSelector('#gLookup.ok'); await a.page.click('#gSave');
+  await a.page.click('[data-ropen]'); await a.page.click('#gvEdit');
+  await a.page.fill('#gUrl', 'https://github.com/old/name');
+  await a.page.waitForSelector('#gMoveZone:not([hidden])'); /* the title was the project's own name: changed along; the description is asked about */
+  assert.equal(await a.page.inputValue('#gTitle'), 'newname');
+  await a.page.click('#gMoveUse');
+  assert.equal(await a.page.inputValue('#gDesc'), 'Moved');
+  await a.page.click('#gitEditOverlay .modal-actions [data-close]');
+  await pick(a.page, 'site'); await a.page.fill('#sUrl', S('/page')); await a.page.waitForSelector('#sLookup.ok'); await a.page.click('#sSave');
+  await a.page.click('[data-sopen]'); await a.page.click('#svEdit');
+  await a.page.fill('#sUrl', S('/learn'));
+  await a.page.waitForSelector('#sAgainZone:not([hidden])');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'sUrl', 'typing is not interrupted');
+  await a.page.press('#sUrl', 'Enter');
+  await a.page.waitForFunction(() => document.activeElement.id === 'sAgainUse');
+  assert.match((await libNow(a)).sites[0].url, /\/page$/, 'not saved before the answer');
+  await a.page.click('#sAgainUse');
+  assert.equal(await a.page.inputValue('#sTitle'), 'Learn & grow');
+  await kill(a.app);
+});
+
+t('a git with its own description that gets another link: asks, and Enter right after pasting does not skip the question', async () => {
+  const a = await launch();
+  await pick(a.page, 'git'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper'); await a.page.waitForSelector('#gLookup.ok');
+  await a.page.fill('#gDesc', 'Typed by hand'); await a.page.click('#gSave');
+  await a.page.click('[data-ropen]'); await a.page.click('#gvEdit');
+  await a.page.fill('#gUrl', 'https://github.com/old/name'); await a.page.press('#gUrl', 'Enter');
+  await a.page.waitForFunction(() => document.activeElement.id === 'gMoveUse');
+  assert.equal((await libNow(a)).repos[0].repo, 'whisper');
+  assert.equal(await a.page.inputValue('#gDesc'), 'Typed by hand');
+  await a.page.click('#gMoveKeep'); await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos[0].repo !== 'whisper');
+  const r = readLib(a.file).repos[0];
+  assert.deepEqual([r.title, r.description], ['newname', 'Typed by hand']);
+  /* a link that gives nothing: the old description goes only on request */
+  await a.page.click('[data-ropen]'); await a.page.click('#gvEdit');
+  await a.page.fill('#gUrl', 'https://github.com/nobody/nothing');
+  await a.page.waitForSelector('#gMoveZone:not([hidden])');
+  await a.page.click('#gMoveUse');
+  assert.deepEqual([await a.page.inputValue('#gTitle'), await a.page.inputValue('#gDesc')], ['nothing', '']);
+  await kill(a.app);
+});
+
+t('closing while a backup that can not be read is opened keeps the window open with the reason', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('pj:import'); ipcMain.handle('pj:import', async () => { await new Promise(r => setTimeout(r, 1500)); return { ok: false, error: 'That file is not a PromptJar backup.' }; }); });
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+  await sleep(200);
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await askTitle(a, /didn’t work/);
+  await sleep(500);
+  assert.equal(await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  await kill(a.app);
+});
+
+t('a version held safe that can not be put in the PromptJar folder yet is told, and survives the next saves', async () => {
+  const a = await launch();
+  await kill(a.app);
+  const held = path.join(a.profile, 'unsaved-version-123.json');
+  fs.writeFileSync(held, '{ not readable');
+  const b = await launch(a.dataDir, {}, a.profile);
+  assert.match(await b.page.textContent('#noticeText'), /is safe, but couldn’t be put in the PromptJar folder yet/);
+  const was = readLib(b.file).prompts.find(p => p.id === 'starter-2').fav;
+  await b.page.click('[data-star="starter-2"]');
+  await waitSaved(b.file, l => l.prompts.find(p => p.id === 'starter-2').fav === !was);
+  await sleep(300);
+  assert.ok(fs.existsSync(held));
+  await kill(b.app);
+});
+
+t('another version that arrives during a restore: the library on screen is held safe, not the backup', async () => {
+  const a = await launch();
+  await twoPromptBackup(a);
+  await slowDown(a, 'pj:keep-copy', 1200);
+  await askRestore(a);
+  await a.page.click('#askYes');
+  await sleep(300);
+  const l = readLib(a.file); l.prompts = [{ ...l.prompts[0], title: 'From the other PC' }]; fs.writeFileSync(a.file, JSON.stringify(l));
+  await askTitle(a, /changed somewhere else/);
+  const n = fs.readdirSync(a.profile).find(x => x.startsWith('unsaved-version-'));
+  assert.ok(readLib(path.join(a.profile, n)).prompts.length > 2);
+  assert.equal(readLib(a.file).prompts[0].title, 'From the other PC');
+  await kill(a.app);
+});
+
+t('a website with a new link: Look up again still asks; going back to the old link keeps its pictures and its retries', async () => {
+  await siteReady;
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = [{ id: 's1', url: S('/busy'), title: 'Busy site', description: 'Mine', jarId: 's-tools', icon: 'abcdef123456.png', needsInfo: true, infoTries: 3 }];
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('[data-section="sites"]'); await a.page.click('[data-sopen="s1"]'); await a.page.click('#svEdit');
+  await a.page.fill('#sUrl', S('/gone')); await a.page.waitForSelector('#sAgainZone:not([hidden])');
+  await a.page.click('#sAgain');
+  await a.page.waitForSelector('#sAgainZone:not([hidden])');
+  await a.page.click('#sSave');
+  await a.page.waitForFunction(() => document.activeElement.id === 'sAgainUse');
+  assert.match((await libNow(a)).sites[0].url, /busy$/);
+  await a.page.fill('#sUrl', S('/busy'));
+  assert.equal(await a.page.isHidden('#sAgainZone'), true, 'the question about the other link is over at once');
+  await a.page.fill('#sNote', 'Later'); await a.page.click('#sSave');
+  await a.page.waitForFunction(() => window.__pj.lib.sites[0].note === 'Later');
+  const s = (await libNow(a)).sites[0];
+  assert.deepEqual([s.title, s.description, s.icon, s.needsInfo, s.infoTries], ['Busy site', 'Mine', 'abcdef123456.png', true, 3]);
+  await kill(a.app);
+});
+
+t('a description emptied by hand during the lookup stays empty', async () => {
+  await siteReady;
+  const a = await launch();
+  await pick(a.page, 'site'); await a.page.fill('#sUrl', S('/slow-page'));
+  await a.page.fill('#sDesc', 'x'); await a.page.fill('#sDesc', '');
+  await a.page.waitForSelector('#sLookup.ok');
+  assert.equal(await a.page.inputValue('#sDesc'), '');
+  assert.ok(await a.page.inputValue('#sTitle'));
+  await kill(a.app);
+});
+
+t('the safety-copy warning stays while more saves come in', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('pj:save'); ipcMain.handle('pj:save', async () => ({ ok: true, copied: false })); });
+  for (const name of ['One', 'Two', 'Three', 'Four']) { await a.page.click('#newJar'); await a.page.fill('#jName', name); await a.page.press('#jName', 'Enter'); await sleep(150); }
+  assert.match(await a.page.textContent('#toastText'), /can’t renew its safety copy/);
+  await kill(a.app);
+});
+
+t('a change that comes in during a restore never lands on top of the restored library', async () => {
+  const a = await launch();
+  await twoPromptBackup(a);
+  await slowDown(a, 'pj:keep-copy', 1200);
+  await askRestore(a);
+  await a.page.click('#askYes');
+  await sleep(300);
+  await a.page.evaluate(() => { document.querySelector('[data-star="starter-2"]').click(); window.dispatchEvent(new Event('blur')); });
+  await waitSaved(a.file, l => l.prompts.length === 2);
+  await sleep(800);
+  assert.equal(readLib(a.file).prompts.length, 2);
+  await kill(a.app);
+});
+
+t('"saved" is said once the newest save is on disk', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ ipcMain }) => { global.__s = 0; ipcMain.removeHandler('pj:save'); ipcMain.handle('pj:save', async () => { const n = ++global.__s; await new Promise(r => setTimeout(r, 900)); return n === 2 ? { ok: false, error: 'the disk is full' } : { ok: true, copied: false }; }); });
+  await a.page.evaluate(() => { window.__toasts = []; new MutationObserver(() => window.__toasts.push(document.querySelector('#toastText').textContent)).observe(document.querySelector('#toastText'), { childList: true, characterData: true, subtree: true }); });
+  await a.page.click('#newJar'); await a.page.fill('#jName', 'One'); await a.page.press('#jName', 'Enter');
+  assert.deepEqual(await a.page.evaluate(() => window.__toasts), []);
+  await a.page.click('#newJar'); await a.page.fill('#jName', 'Two'); await a.page.press('#jName', 'Enter');
+  await a.page.waitForFunction(() => window.__toasts.length > 0);
+  assert.match((await a.page.evaluate(() => window.__toasts))[0], /Couldn’t save/);
+  await kill(a.app);
+});
+
+t('a site that is busy is tried again; after three starts it still counts, and typing the details yourself ends it', async () => {
+  await siteReady;
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = [{ id: 's1', url: S('/busy'), title: 'Busy site', jarId: 's-tools', needsInfo: true, infoTries: 2 }];
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await waitSaved(a.file, x => x.sites[0].infoTries === 3 && x.sites[0].needsInfo);
+  await kill(a.app);
+  const b = await launch(dir);
+  await b.page.click('[data-section="sites"]');
+  await b.page.waitForFunction(() => /Couldn’t get the details of 1 website/.test(document.querySelector('#fillText').textContent));
+  await b.page.click('[data-sopen="s1"]'); await b.page.click('#svEdit');
+  await b.page.fill('#sNote', 'Only a note'); await b.page.click('#sSave');
+  await b.page.waitForFunction(() => window.__pj.lib.sites[0].note === 'Only a note');
+  assert.deepEqual((({ needsInfo, infoTries }) => [needsInfo, infoTries])((await libNow(b)).sites[0]), [true, 3], 'a note does not end the retries');
+  await b.page.click('[data-sopen="s1"]'); await b.page.click('#svEdit');
+  await b.page.fill('#sDesc', 'Typed by hand'); await b.page.click('#sSave');
+  await b.page.waitForFunction(() => window.__pj.lib.sites[0].needsInfo === false && document.querySelector('#fillStatus').hidden);
+  await kill(b.app);
+});
+
+t('update: an installer that is gone (antivirus) reopens PromptJar at once', async () => {
+  const log = path.join(tmp, 'gone' + (++n));
+  const a = await launch(null, { PROMPTJAR_TEST_UPDATE: JSON.stringify({ version: '9.9.0', autoDelay: 100, installerPath: path.join(tmp, 'not-there.exe'), installLog: log }) });
+  await a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
+  await a.page.click('[data-dlg-answer="restart"]');
+  assert.ok(await exited(a.app, 4000));
+  assert.equal(fs.readFileSync(log, 'utf8').trim(), '"relaunch"', 'the installer was not tried');
+});
+
+t('a page that is busy for 4 seconds while closing still saves its last change', async () => {
+  const a = await launch();
+  await a.page.click('[data-star="starter-2"]');
+  await a.page.evaluate(() => { setTimeout(() => { const t = Date.now(); while (Date.now() - t < 4000); }, 0); });
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  assert.ok(await exited(a.app, 20000));
+  assert.equal(readLib(a.file).prompts.find(p => p.id === 'starter-2').fav, true);
+});
+
+t('Windows shutting down: the last change is saved at once', async () => {
+  const a = await launch();
+  await sleep(500);
+  /* the ordinary save (0.25 s after a change) never comes: only the shutdown can have written it */
+  const ms = await a.page.evaluate(() => { const real = window.setTimeout; window.setTimeout = (f, ms, ...x) => (ms === 250 ? 0x7fffffff : real(f, ms, ...x)); document.querySelector('[data-star="starter-2"]').click(); return Date.now(); });
+  await a.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].emit('query-session-end', {}); });
+  await waitSaved(a.file, l => l.prompts.find(p => p.id === 'starter-2').fav);
+  console.log('     saved ' + (Date.now() - ms) + ' ms after the click');
+  await kill(a.app);
+});
+
+t('a library that can not be prepared for saving is told, not lost in silence', async () => {
+  const a = await launch();
+  await a.page.evaluate(() => { const real = window.structuredClone, js = JSON.stringify; window.__bad = true; window.structuredClone = (...x) => { if (window.__bad) throw new RangeError('too big'); return real(...x); }; JSON.stringify = (v, ...r) => { if (window.__bad && v && v.prompts) throw new RangeError('Invalid string length'); return js(v, ...r); }; });
+  await a.page.click('[data-star="starter-2"]');
+  await a.page.waitForSelector('#saved.error');
+  await a.page.evaluate(() => { window.__bad = false; });
+  await a.page.click('[data-star="starter-4"]');
+  await waitSaved(a.file, l => l.prompts.filter(p => ['starter-2', 'starter-4'].includes(p.id)).every(p => p.fav));
+  await kill(a.app);
+});
+
+t('a prompt with 5,000 blanks opens quickly and is copied whole', async () => {
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.prompts[0].text = Array.from({ length: 5000 }, (_, i) => '{blank ' + i + '}').join(' ');
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  const ms = await a.page.evaluate(() => { const t = performance.now(); document.querySelector('[data-open="starter-1"]').click(); document.body.offsetHeight; return performance.now() - t; });
+  await a.page.fill('#b0', 'first');
+  const typed = await a.page.evaluate(() => { const b = document.querySelector('#b1'), t = performance.now(); b.value = 'x'; b.dispatchEvent(new Event('input', { bubbles: true })); document.body.offsetHeight; return performance.now() - t; });
+  console.log('     opened in ' + Math.round(ms) + ' ms, ' + Math.round(typed) + ' ms per letter');
+  assert.ok(ms < 1500 && typed < 300, ms + ' ' + typed);
+  await a.page.click('#vCopy');
+  await a.page.waitForFunction(() => /opied/.test(document.querySelector('#toastText').textContent));
+  assert.equal(await a.app.evaluate(() => global.__clip), l.prompts[0].text.replace('{blank 0}', 'first').replace('{blank 1}', 'x'));
+  await kill(a.app);
+});
+
+/* `npm run test:desktop -- --only gits backup` (--only may be left out) runs only the tests whose name contains one of
+ * the words, case-insensitive. A word that matches no test, or --only without a word, is an error: nothing runs. */
+const args = process.argv.slice(2);
+const words = args.filter(w => w !== '--only' && w).map(w => w.toLowerCase());
+const unmatched = words.filter(w => !tests.some(x => x.name.toLowerCase().includes(w)));
+if (args.length && !words.length) { console.log('--only needs a word from a test name. Nothing was run.'); process.exit(1); }
+if (unmatched.length) { console.log('No test name contains: ' + unmatched.join(', ') + '. Nothing was run.'); process.exit(1); }
 const picked = words.length ? tests.filter(x => words.some(w => x.name.toLowerCase().includes(w))) : tests;
-if (!picked.length) { console.log('No test name contains: ' + words.join(', ')); process.exit(1); }
+
+/* no test may wait for ever */
+const TEST_LIMIT = 300000;
+const inTime = work => {
+  let timer;
+  const late = new Promise((r, no) => { timer = setTimeout(() => no(new Error('still not finished after ' + TEST_LIMIT / 1000 + ' s')), TEST_LIMIT); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
+const pageFailures = () => [...run.pageErrors].filter(e => !run.expected.some(p => p.test(e)));
 
 (async () => {
-  let failed = 0;
+  let failed = 0, ran = 0;
   for (const x of picked) {
     const t0 = Date.now();
-    try { await x.fn(); console.log('ok   ' + x.name + ' (' + (Date.now() - t0) + ' ms)'); }
-    catch (e) { failed++; console.log('FAIL ' + x.name + '\n     ' + String(process.env.PJ_STACK && e && e.stack || e && e.message || e).split('\n').slice(0, 14).join('\n     ')); }
+    let error = null;
+    run = { apps: [], pageErrors: new Set(), expected: [] };
+    try { await inTime(x.fn()); }
+    catch (e) { error = String(process.env.PJ_STACK && e && e.stack || e && e.message || e); }
+    for (const app of run.apps) await kill(app); /* also those a failed test left open */
+    const thrown = pageFailures();
+    if (thrown.length) error = 'page error: ' + thrown.join(' | ') + (error ? '\n' + error : '');
+    ran++;
+    if (error) { failed++; console.log('FAIL ' + x.name + '\n     ' + error.split('\n').slice(0, 14).join('\n     ')); }
+    else console.log('ok   ' + x.name + ' (' + (Date.now() - t0) + ' ms)');
   }
-  console.log(`\n${picked.length - failed}/${picked.length} passed` + (picked.length < tests.length ? ` (filtered: ${picked.length} of ${tests.length})` : ''));
+  console.log(`\n${ran - failed}/${ran} passed, ${ran} checks ran` + (ran < tests.length ? ` (filtered: ${ran} of ${tests.length})` : ''));
   gh.close(); site.close();
-  process.exit(failed ? 1 : 0);
+  process.exit(failed || !ran ? 1 : 0);
 })();

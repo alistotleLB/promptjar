@@ -40,3 +40,23 @@ test('duplicate key: web-app pages (#/…) differ, jumps on a page (#top) do not
   assert.equal(siteKey('https://ex.com/a#top'), siteKey('https://ex.com/a'));
   assert.notEqual(siteKey('https://ex.com/?x=a%26y%3Db'), siteKey('https://ex.com/?x=a&y=b'));
 });
+
+test('normalising twice gives the same link; a link ending in question marks keeps them', () => {
+  for (const s of ['https://ex.com/a???', 'https://ex.com/a??', 'https://ex.com/#/find??', 'https://ex.com/??utm_source=x', 'https://ex.com/?&utm_a=1&', 'https://ex.com/a?x=1?', 'https://ex.com/a?#top', 'https://ex.com/?utm_x=1&??']) {
+    const once = normalizeSiteUrl(s);
+    assert.equal(normalizeSiteUrl(once), once, s);
+  }
+  assert.equal(normalizeSiteUrl('https://ex.com/a???'), 'https://ex.com/a???');
+  assert.equal(normalizeSiteUrl('https://ex.com/#/find??'), 'https://ex.com/#/find??');
+  assert.equal(normalizeSiteUrl('https://ex.com/a?'), 'https://ex.com/a');
+});
+
+test('removing tracking bits does not re-encode the rest of the query', () => {
+  assert.equal(normalizeSiteUrl('https://ex.com/?q=a%20b+c&flag&path=/x:y&utm_source=n'), 'https://ex.com/?q=a%20b+c&flag&path=/x:y');
+  assert.equal(normalizeSiteUrl('https://ex.com/?utm%5Fsource=n&sig=A%2Fb%3D&empty='), 'https://ex.com/?sig=A%2Fb%3D&empty=');
+});
+
+test('duplicate key: repeated parameters in another order are another link, differently named ones are not', () => {
+  assert.notEqual(siteKey('https://ex.com/?s=1&s=2'), siteKey('https://ex.com/?s=2&s=1'));
+  assert.equal(siteKey('https://ex.com/?t=9&s=1&s=2'), siteKey('https://ex.com/?s=1&s=2&t=9'));
+});

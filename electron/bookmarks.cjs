@@ -41,10 +41,11 @@ function findProfiles(root = localAppData()) {
   return out;
 }
 
-/* -> [{ path, name, depth, links: [{ title, url }] }] in tree order; folders with no links anywhere below are left out */
+/* -> [{ path, name, depth, links: [{ title, url }] }] in tree order; folders with no links anywhere below are left out.
+ * A file that is missing, locked or not bookmarks throws (code 'BOOKMARKS_UNREADABLE'): that is not "no bookmarks". */
 function readFolders(file) {
   const data = readJson(file);
-  if (!data || !data.roots || typeof data.roots !== 'object') return [];
+  if (!data || !data.roots || typeof data.roots !== 'object') throw Object.assign(new Error('The bookmarks file couldn’t be read.'), { code: 'BOOKMARKS_UNREADABLE' });
   const out = [];
   function walk(node, trail, depth) {
     if (!node || node.type !== 'folder' || !Array.isArray(node.children) || depth > 30) return 0;

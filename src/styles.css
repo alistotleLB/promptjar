@@ -136,7 +136,8 @@ body.loading .app{visibility:hidden}
 .app:not(.has-panel) .topbar{padding-right:132px}
 .search{flex:1;display:flex;align-items:center;gap:12px;background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:5px 6px 5px 16px;max-width:640px;color:var(--text)}
 .search input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:17px;padding:8px 0}
-.search input::placeholder{color:var(--placeholder)}
+input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1}
+.about-upd-text:empty{display:none}
 .search input::-webkit-search-cancel-button{cursor:pointer}
 .search:focus-within{outline:3px solid var(--focus);outline-offset:2px}
 .kbd{font-size:14px;font-weight:700;background:var(--pill);border-radius:8px;padding:4px 10px;white-space:nowrap;word-spacing:4px}
@@ -239,7 +240,7 @@ body.loading .app{visibility:hidden}
 .site-pic{margin:0 -18px 12px;height:112px;background:var(--jar);color:var(--jar-ink);display:grid;place-items:center;border-bottom:1px solid var(--card-line);overflow:hidden}
 .site-card.sel .site-pic{margin:0 -17.5px 12px}
 .site-pic > img{width:100%;height:100%;object-fit:cover;display:block}
-.site-fallback{width:64px;height:64px;border-radius:18px;background:var(--surface);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:30px}
+.site-fallback{color:var(--text);width:64px;height:64px;border-radius:18px;background:var(--surface);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:30px}
 .site-fallback img{width:40px;height:40px;object-fit:contain}
 .site-fallback svg{width:32px;height:32px}
 .site-pic.no-pic{height:44px;justify-items:start;padding-left:18px}
@@ -454,6 +455,8 @@ select{cursor:pointer}
 .about-facts p{margin:0;font-size:14px;color:var(--muted);line-height:1.45}
 .about-path{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;color:var(--text);overflow-wrap:anywhere;user-select:text}
 .about-facts .inline-link{margin-top:4px;font-size:14px}
+.about-auto{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:14px;font-weight:600;cursor:pointer}
+.about-auto input{width:17px;height:17px;margin:0;flex:none;accent-color:var(--btn-orange)}
 
 /* colours of the drawn pictures (logo, About / update art): classes, because the page allows no inline styles */
 .f-art-ink{fill:var(--art-ink)}.f-art-cream{fill:var(--art-cream)}.f-orange{fill:var(--orange)}.f-peach{fill:var(--peach)}.f-mint{fill:var(--mint)}.f-butter{fill:var(--butter)}.f-sky{fill:var(--sky)}

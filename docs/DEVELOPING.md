@@ -5,12 +5,22 @@ npm install              # if Electron's download is skipped: node node_modules/
 npm start                # run from source
 npm test                 # unit tests (store, blanks, links, page lookup, bookmarks, changelog, theme)
 npm run test:desktop     # drives the real app with playwright-core (its windows open behind all others, without taking focus)
-npm run test:desktop -- gits backup   # only tests whose name contains one of the words
+npm run test:desktop -- --only "gits: paste a link"   # one desktop check: tests whose name contains these words
+npm run test:desktop -- --only gits backup            # several words: tests whose name contains any of them
 npm run visual           # screenshots of the main windows -> dist/visual/
+npm run visual -- --only 13                           # one scene, by number or name
+npm run visual -- some/folder --only 13               # the same, saved to another folder
 npm run readme-shots     # the README screenshots -> docs/img/ (needs internet)
 npm run installer-art    # installer pictures -> build/*.bmp
 npm run dist:win         # installer + portable exe in release/
 ```
+
+## What the test runs do and leave behind
+
+- A word that matches no test, a screen that doesn't exist or `--only` with nothing after it is an error (exit code 1) and nothing runs. Each run prints how many checks or screens it ran.
+- A desktop test also fails on any error the page throws, unless it asks for that one (`expectPageError`), and when it takes more than 5 minutes.
+- Each run works in its own temp folder, `promptjar-desk-`, `promptjar-visual-` or `promptjar-shots-` followed by the run's process number (`test/launch.cjs`). It is removed however the run ends. If a run was killed before it could, the next run ends the `electron.exe` processes that name that folder and removes it. No other process or folder is touched.
+- The computer's clipboard is never read or changed: the app and the page get a stand-in. Desktop tests also answer every website lookup that isn't for this computer from a local test site, so none of them needs the internet. `npm run readme-shots` does go online.
 
 ## How it fits together
 
@@ -18,6 +28,8 @@ npm run dist:win         # installer + portable exe in release/
 - The library is one JSON file (`Documents\PromptJar\library.json`), written atomically with a `.bak` copy and daily snapshots (`electron/store.cjs`). Every safety copy is also made atomically (temp file, flush, rename).
 - Opening the library: a missing file is rebuilt from the `.bak` or the newest daily snapshot (with a notice); a damaged one is set aside as `library.corrupt-*` first; a partly damaged one is kept as `library.repaired-*`. A safety copy that exists but can't be read right now stops the start (read-only) instead of starting fresh. Kept copies stop at 10 of each kind; leftover `*.tmp-*` files are removed at start.
 - File format: `version` is the format number. A newer PromptJar may only **add** fields. Older copies keep every field and the newer number they don't know, so nothing is lost when an older copy saves the file.
+- Changed somewhere else (OneDrive, another PC): `electron/store.cjs` compares the file's contents with what it last read or wrote, right before each write, and refuses with `CHANGED`. The page then asks which version to keep; the other one becomes `library.this-version-…` or `library.other-version-…`. Until the choice is made, what is on screen is held in `unsaved-version-<start>.json` in the app's own data folder (not synced), and the next start puts it in the PromptJar folder and says so.
+- Anything that swaps the library on screen (a restore, the other version) goes through `withoutSaves` in `src/app.js`, so a late save of the old library can't land on top of the new one.
 - Restore (`restore` in `src/app.js`): a "please wait" window without buttons blocks the page while the backup is read and while the library is replaced (`whileWaiting`), and closing PromptJar waits for it. A backup's `siteImages` are never kept in `library.json`.
 - First-run tour (`TOUR` in `src/app.js`): shown once on a fresh install (no settings file), never after an update; Help > Take the tour and About replay it. The test runs set `PROMPTJAR_TEST_NO_TOUR=1` except in the tour tests.
 - Test windows are real, visible and full size, but open behind every other window without taking focus (`PROMPTJAR_TEST_BEHIND=1`, set by `test/desktop.cjs`, `test/visual.cjs` and `scripts/readme-shots.cjs`; `electron/quiet.cjs`). They are lowered by `~/.claude/bin/send-to-back.ps1`; without it they stay see-through. `PROMPTJAR_TEST_QUIET=1`, set by hand, hides them instead. Any new `show()` or `focus()` in `electron/` goes through `quiet`.
@@ -36,4 +48,7 @@ npm run dist:win         # installer + portable exe in release/
 1. Add the version to `CHANGELOG.md` (at most 5 items, `Name: what it does for you`) and raise `version` in `package.json`. The tag must include that entry: installed copies read `CHANGELOG.md` from it before updating.
 2. Write `docs/RELEASE-NOTES-<version>.md`.
 3. `npm test`, `npm run test:desktop`, then `npm run dist:win`.
-4. `gh release create v<version> --notes-file docs/RELEASE-NOTES-<version>.md` with the installer, its `.blockmap`, the portable exe and `latest.yml`.
+4. Copy the installer to the fixed name that the README's download button asks for (PowerShell): `Copy-Item release\PromptJar-Setup-<version>.exe release\PromptJar-Setup.exe`. Without this file the button stops working.
+5. Publish with all five files:
+   `gh release create v<version> --notes-file docs/RELEASE-NOTES-<version>.md release/PromptJar-Setup-<version>.exe release/PromptJar-Setup-<version>.exe.blockmap release/PromptJar-Setup.exe release/PromptJar-<version>-portable.exe release/latest.yml`
+6. Check that <https://github.com/alistotleLB/promptjar/releases/latest/download/PromptJar-Setup.exe> downloads the new version.

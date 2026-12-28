@@ -103,6 +103,7 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 
 - Your library lives in one file on your computer: `Documents\PromptJar\library.json`. No account, no cloud, no tracking.
 - PromptJar never sends your prompts anywhere. It only goes online to look up the GitHub and website links you add, and to check for updates.
+- To check for updates, PromptJar asks GitHub, where it is published, whether there is a newer version. That request carries a random installation number that PromptJar makes up on your computer. The number says nothing about you or your library.
 - It never looks up links on your own computer or local network.
 
 ## FAQ
@@ -121,7 +122,7 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 
 ## Build from source
 
-You need [Node.js](https://nodejs.org) 18 or newer.
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```bash
 npm install

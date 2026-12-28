@@ -11,6 +11,7 @@ const path = require('path');
 
 const FILE = path.join(__dirname, '..', 'CHANGELOG.md');
 const MAX_ITEMS = 5; /* per version */
+const MAX_REPLY = 1024 * 1024; /* a longer CHANGELOG.md from GitHub is not read */
 const VERSION_OK = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const isGeneral = t => /^general performance and stability improvements\.?$/i.test(t);
 
@@ -59,6 +60,21 @@ function readNews(since, version, file) {
   return toNews(changesSince(text, since, version), since, version);
 }
 
+/* a reply's text, or null when it is longer than max bytes (the rest is never downloaded) */
+async function readCapped(res, max) {
+  if (!res.body || !res.body.getReader) { const text = await res.text(); return Buffer.byteLength(text) > max ? null : text; }
+  const reader = res.body.getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(parts));
+}
+
 /* a newer version's What's new, from the CHANGELOG.md of its own tag on GitHub (the release notes miss versions that were
  * skipped or never released on their own). null when it can't be read or doesn't tell about that version; never throws. */
 const tagFile = v => 'https://raw.githubusercontent.com/alistotleLB/promptjar/v' + v + '/CHANGELOG.md';
@@ -67,11 +83,13 @@ async function fetchNews(doFetch, since, version, timeout) {
   try {
     const r = await doFetch(tagFile(version), { signal: AbortSignal.timeout(timeout || 8000) });
     if (!r.ok) return null;
-    const list = changesSince(await r.text(), since, version);
+    const text = await readCapped(r, MAX_REPLY);
+    if (text === null) return null;
+    const list = changesSince(text, since, version);
     return list.length && list[0].version === version ? toNews(list, since, version) : null;
   } catch (e) { return null; }
 }
 /* the fallback: the newest version's own release notes, already turned into plain lines */
 const newsFromLines = (lines, version) => toNews([{ version, items: lines }], '', version);
 
-module.exports = { changesSince, readNews, fetchNews, newsFromLines, isEmpty, compare };
+module.exports = { changesSince, readNews, fetchNews, newsFromLines, isEmpty, compare, readCapped };

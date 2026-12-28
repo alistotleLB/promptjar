@@ -72,53 +72,141 @@ const recency = p => Math.max(p.lastUsed || 0, p.created || 0);
 
 /* ---------- saving ---------- */
 let saveTimer = null, retryTimer = null, saving = Promise.resolve(), saveFailed = false, lastError = '', readOnly = false;
-function setSaved(ok, msg) {
+let conflict = false, unheld = false, resolving = false, retryNow = false, warnUntil = 0, noCopies = 0; /* the file was changed somewhere else; what is on screen couldn't be held safe meanwhile;
+  "keep my version" is being saved; this save is a background retry; a warning is on screen until; saves in a row whose safety copy failed */
+/* the line at the bottom of the sidebar says "Saved" only once the file is really written */
+function setSaved(state, msg) {
   const el = $('#saved');
-  el.classList.toggle('error', !ok);
-  el.querySelector('span').textContent = ok ? 'Saved on this computer' : 'Not saved: ' + msg;
+  el.classList.toggle('error', state === 'failed');
+  el.querySelector('span').textContent = state === 'failed' ? 'Not saved: ' + msg : state === 'busy' ? 'Saving…' : 'Saved on this computer';
 }
+/* while another library is being put in place (a restore, the version from another computer), nothing of the one on screen
+ * may be written: it would land on top of the new one */
+let holdSaves = false, heldSave = false;
+let say = ''; /* what to tell once the newest save is on disk */
 function persist() {
+  if (holdSaves) { heldSave = true; return; }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 250);
+  if (!saveFailed) setSaved('busy');
 }
-/* background work (the bookmark fill-in) saves at most every 5 s; a real edit still saves at once, and closing saves */
-function persistLater() {
-  if (!saveTimer) saveTimer = setTimeout(saveNow, 5000);
+/* small things (the bookmark fill-in, "last used") wait so many saves become one; a real edit still saves at once, and
+ * leaving or closing the window saves */
+function persistLater(ms) {
+  if (holdSaves) { heldSave = true; return; }
+  if (!saveFailed) setSaved('busy');
+  if (!saveTimer) saveTimer = setTimeout(saveNow, ms || 5000);
 }
-function saveNow() {
+/* force: write over a version that came from somewhere else (the app keeps that one as a copy first) */
+async function withoutSaves(work) {
+  holdSaves = true; heldSave = false;
+  let done = false;
+  try { const r = await work(); done = !!(r && !r.failed); return r; }
+  finally { holdSaves = false; if (heldSave && !done) persist(); } /* still the same library: its change is saved after all */
+}
+function saveNow(force) {
+  if (holdSaves) { heldSave = true; return saving; }
+  const isRetry = retryNow; retryNow = false;
+  if (force === true) resolving = true;
   clearTimeout(saveTimer); saveTimer = null;
   clearTimeout(retryTimer); retryTimer = null;
-  const snapshot = JSON.parse(JSON.stringify(lib));
   const fail = msg => {
-    if (!saveFailed) toast('Couldn’t save. ' + msg, true); /* tell once, not on every retry */
-    saveFailed = true; lastError = msg; setSaved(false, msg);
-    if (!readOnly) retryTimer = setTimeout(() => { if (saveFailed && !saveTimer) saveNow(); }, 5000); /* keep trying in the background */
+    say = '';
+    if (conflict) $('#toast').classList.remove('show'); /* no "done" message next to a question about unsaved changes */
+    else if (!saveFailed) toast('Couldn’t save. ' + msg, true); /* tell once, not on every retry */
+    saveFailed = true; lastError = msg; setSaved('failed', msg);
+    if (!readOnly && (!conflict || unheld)) retryTimer = setTimeout(() => { if (saveFailed && !saveTimer) { retryNow = true; saveNow(); } }, 5000); /* keep trying in the background */
   };
-  saving = saving.then(() => api.save(snapshot)).then(r => {
-    if (r && r.ok) { if (saveFailed) toast('Saved'); saveFailed = false; lastError = ''; setSaved(true); }
-    else fail((r && r.error) || 'unknown error');
-  }, e => fail(String(e)));
+  let snapshot, mine;
+  try { snapshot = JSON.parse(JSON.stringify(lib)); }
+  catch (e) { saving = saving.then(() => { if (force === true) resolving = false; fail('your library is too big to write'); }); return saving; }
+  mine = saving = saving.then(() => api.save(snapshot, { force: force === true })).then(r => {
+    if (force === true) resolving = false;
+    if (r && r.ok) {
+      if (saveFailed && !say) say = 'Saved';
+      const newest = saving === mine; /* a newer save may still be waiting: "saved" is said after that one */
+      saveFailed = conflict = unheld = false; lastError = ''; if (!saveTimer && newest) setSaved('saved');
+      noCopies = r.copied === false ? noCopies + 1 : 0;
+      const msg = newest ? say : ''; if (newest) say = '';
+      if (r.kept) toast('Saved what’s on screen. The other version is in ' + r.kept);
+      else if (msg && noCopies !== 3 && Date.now() > warnUntil) toast(msg);
+      if (noCopies === 3) warnUntil = Date.now() + 4000;
+      if (noCopies === 3) toast('Your changes are saved, but PromptJar can’t renew its safety copy. Check that the PromptJar folder isn’t locked or full.', true);
+    } else if (r && r.conflict) { const first = !conflict; conflict = true; unheld = r.held === false; otherSaved = r.when || 0; fail(r.error); if (first || !isRetry) chooseVersion(); }
+    else { fail((r && r.error) || 'unknown error'); if (force === true) chooseVersion(); } /* the chosen version couldn't be saved: the choice is still open */
+  }, e => { if (force === true) resolving = false; fail(String(e)); });
   return saving;
 }
-/* leaving the window: don't wait for the 250 ms delay */
+/* a form was saved: write it now, and say so only once it is on disk (a failed save has its own message) */
+function persistAndSay(msg) {
+  if (!saveFailed) setSaved('busy');
+  saveNow(); say = msg;
+}
+/* another PC (through OneDrive), or a person, changed the library file while it was open here. Both versions are kept,
+ * whatever the answer: the one not chosen becomes a copy in the PromptJar folder. Never opens over another window. */
+let choosing = false, chooseLater = false, otherSaved = 0;
+async function chooseVersion() {
+  if (choosing || resolving || !conflict) return;
+  if (document.querySelector('.overlay.open')) { chooseLater = true; return; } /* closeOverlays asks again */
+  choosing = true;
+  const other = await ask('Your library was changed somewhere else', 'Another computer or program saved a different version' + (otherSaved ? ' on ' + new Date(otherSaved).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '') + '. Which one do you want to go on with? The other is kept as a copy in the PromptJar folder.', 'Use the other one', 'equal', 'Keep my version');
+  choosing = false;
+  if (other === null) return; /* closed without choosing: nothing is written, and the next change asks again */
+  if (other === false) { saveNow(true); return; }
+  let r = null;
+  fillHold = true;
+  try { r = await whileWaiting('Opening the other version…', 'Your version on screen is kept as a copy first.', async () => { clearTimeout(saveTimer); saveTimer = null; clearTimeout(retryTimer); await saving; return withoutSaves(async () => { const x = await api.takeOther(JSON.parse(JSON.stringify(lib))); if (!x.ok) return { ...x, failed: true }; saveFailed = conflict = unheld = false; lastError = ''; swapLibrary(x.library); setSaved('saved'); return x; }); }); }
+  catch (e) { r = { ok: false, error: String(e) }; }
+  finally { fillHold = false; }
+  if (r && r.ok) {
+    if (r.notice) { $('#noticeText').textContent = r.notice; $('#notice').hidden = false; }
+    toast('Opened the other version. The one you had on screen is in ' + r.name);
+  } else await ask('That didn’t work', 'PromptJar couldn’t open the other version (' + ((r && r.error) || 'unknown error') + '). What’s on screen is still there, but not saved.', 'OK', false, false), unheld && persist(); /* keep trying to hold it safe */
+  runFillQueue();
+}
+/* put another library on screen (a restore, or the version from another computer) */
+function swapLibrary(next) {
+  fillTried.clear();
+  clearTimeout(saveTimer); saveTimer = null;
+  closePanel(false);
+  lib = next; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
+  $('#q').value = ''; /* an old search would hide what just came in */
+  render();
+}
+/* leaving the window: don't wait for the delay */
 window.addEventListener('blur', () => { if (saveTimer) saveNow(); });
 
 let flushing = false;
 api.onFlush(async mode => {
-  /* closing waits for a running restore, and for anything changed while the last save was still being written */
-  let last;
-  do {
-    if (saveTimer) saveNow();
-    last = saving;
-    await last;
-    if (mode === 'close' && restoring) await restoring.catch(() => {});
-  } while (mode === 'close' && (saveTimer || restoring || saving !== last));
-  if (mode !== 'close' || flushing) return;
+  /* Windows is shutting down: no time to ask. If another version came in from elsewhere, neither is written over: every
+     refused save already keeps what is on screen safe (pj:save), and the next start says so. */
+  if (mode !== 'close') { if (saveTimer || saveFailed) saveNow(); await saving; return; }
+  if (flushing) return;
   flushing = true;
+  /* wait for a running restore or backup, and for anything changed while the last save was still being written */
+  const settle = async () => {
+    let last;
+    do {
+      if (saveTimer) saveNow();
+      last = saving;
+      if (backingUp) toast('Finishing your backup, then PromptJar closes.');
+      /* all at once: one that fails while another is still being waited for must be noticed too */
+      const [, r, backed] = await Promise.all([last, restoring && restoring.catch(() => ({ failed: true })), backingUp ? backingUp.then(ok => ok, () => false) : true]);
+      if ((r && r.failed) || !backed) return false;
+    } while (saveTimer || restoring || backingUp || saving !== last);
+    return true;
+  };
   try {
+    for (let retried = false; ; retried = true) {
+      if (!await settle()) { api.closeCancel(); return; } /* a backup or restore failed: stay open, its message is on screen */
+      /* checked again after every wait: a form can have been opened, or something changed, in the meantime */
+      if (formIsDirty() || submitting || conflict || !saveFailed || readOnly || retried) break;
+      saveNow(); /* one more try before giving up */
+    }
     /* a form with typing in it: closing the window must not throw that away (same question as Escape or the X) */
+    if (conflict) { api.closeCancel(); chooseVersion(); toast('Choose which version to keep first, then close PromptJar.', true); return; }
+    if (submitting) { api.closeCancel(); toast('PromptJar is still looking up that link. Close it again in a moment.'); return; }
     if (formIsDirty()) { api.closeCancel(); tryClose(); toast('Save or discard what you typed, then close PromptJar.'); return; }
-    if (saveFailed && !readOnly) { saveNow(); await saving; } /* one more try before giving up */
     if (saveFailed) {
       const why = readOnly ? 'your prompts file couldn’t be opened' : lastError;
       const close = await ask('Your latest changes aren’t saved', 'PromptJar couldn’t save them (' + why + '). If you close now, they’re lost. Keep PromptJar open to try again, or use Back up to save a copy somewhere else.', 'Close anyway', true, 'Keep PromptJar open');
@@ -134,6 +222,7 @@ function renderSide() {
   $$('[data-section]').forEach(b => b.setAttribute('aria-pressed', b.dataset.section === section));
   $('#jarsHeading').textContent = sec().heading;
   $('#siteTools').hidden = !isSites();
+  if (isSites()) updateFillStatus(); /* a website may have been completed by hand, or deleted */
   const views = [
     { type: 'all', label: sec().all, icon: sec().icon, n: items.length },
     { type: 'fav', label: 'Favorites', icon: 'star', n: items.filter(p => p.fav).length },
@@ -141,8 +230,9 @@ function renderSide() {
   ];
   /* the view buttons show no count: the page title carries it (Ali's reference design) */
   $('#views').innerHTML = views.map(v => `<button class="nav-btn${v.type === 'all' ? ' all-view' : ''}" data-view="${v.type}" aria-current="${view.type === v.type}">${v.type === 'all' && section === 'prompts' ? svg(v.icon, true) : svg(v.icon)}<span class="label">${v.label}</span></button>`).join('');
+  const perJar = new Map(); items.forEach(p => perJar.set(p.jarId, (perJar.get(p.jarId) || 0) + 1));
   $('#jars').innerHTML = jarList().map(j => {
-    const n = items.filter(p => p.jarId === j.id).length;
+    const n = perJar.get(j.id) || 0;
     return `
     <div class="jar-row">
       <button class="nav-btn" data-jar="${esc(j.id)}" aria-current="${view.type === 'jar' && view.id === j.id}"><span class="swatch c-${j.color}">${svg(j.icon)}</span><span class="label">${esc(j.name)}</span><span class="count">${n || ''}<span class="sr-only">${n ? '' : 'empty'}</span></span></button>
@@ -164,9 +254,32 @@ function visible() {
   return sorted(list, view.type === 'recent');
 }
 /* search is universal: it looks through every prompt and every git, whatever is on screen */
-const promptHit = (p, q) => (p.title + ' ' + (p.description || '') + ' ' + p.text + ' ' + jar(p.jarId).name).toLowerCase().includes(q);
-const repoHit = (r, q) => [r.title, r.description, r.note, r.owner + '/' + r.repo, r.language, rjar(r.jarId).name].join(' ').toLowerCase().includes(q);
-const siteHit = (s, q) => [s.title, s.description, s.note, s.url, sjar(s.jarId).name].join(' ').toLowerCase().includes(q);
+/* the lowercase text of each item is kept until one of its parts changes, so typing in the search box stays quick */
+const hay = new WeakMap();
+function hit(x, parts, q) {
+  let h = hay.get(x);
+  if (!h || h.parts.length !== parts.length || h.parts.some((p, i) => p !== parts[i])) { h = { parts, text: parts.join(' ').toLowerCase() }; hay.set(x, h); }
+  return h.text.includes(q);
+}
+const promptHit = (p, q) => hit(p, [p.title, p.description || '', p.text, jar(p.jarId).name], q);
+const repoHit = (r, q) => hit(r, [r.title, r.description, r.note, r.owner, '/', r.repo, r.owner + '/' + r.repo, r.language, rjar(r.jarId).name], q);
+const siteHit = (s, q) => hit(s, [s.title, s.description, s.note, s.url, sjar(s.jarId).name], q);
+const blankCache = new WeakMap(); /* does a prompt have blanks (kept until its text changes) */
+function hasBlanksIn(p) {
+  let c = blankCache.get(p);
+  if (!c || c.text !== p.text) { c = { text: p.text, has: blanksOf(p.text).length > 0 }; blankCache.set(p, c); }
+  return c.has;
+}
+/* a long list is drawn in steps: the first cards now, more as you scroll towards the end */
+const STEP = 150;
+let shown = STEP, shownFor = '';
+let drawRest = null; /* draws the list again with more cards, or null when everything is there */
+function firstCards(key, list, card) {
+  if (key !== shownFor) { shownFor = key; shown = STEP; }
+  drawRest = list.length > shown ? () => { const more = list.slice(shown, shown + STEP); shown += STEP; $('#grid').insertAdjacentHTML('beforeend', more.map(card).join('')); if (shown >= list.length) drawRest = null; } : null;
+  return list.slice(0, shown).map(card).join('');
+}
+function moreCards() { const m = $('.main'); while (drawRest && m.scrollTop + m.clientHeight * 2.5 > m.scrollHeight) { const before = m.scrollHeight; drawRest(); if (m.scrollHeight <= before) break; } }
 
 const PREVIEW = 600; /* characters a card shows at most (it clamps to a few lines anyway) */
 /* one card: the jar's icon tile and a star, the title, the jar's name in its colour, a short preview, then a row of
@@ -176,7 +289,7 @@ const moreBtn = (key, title) => `<button class="cbtn more" data-more="${esc(key)
 const cardStar = (attr, x) => `<button class="star" ${attr}="${esc(x.id)}" aria-pressed="${x.fav}" aria-label="Favorite: ${esc(x.title)}" title="${x.fav ? 'Remove from favorites' : 'Add to favorites'}">${svg('star', x.fav)}</button>`;
 const tile = jj => `<span class="tile c-${jj.color}" aria-hidden="true">${svg(jj.icon)}</span>`;
 function promptCard(p) {
-  const jj = jar(p.jarId), hasBlanks = blanksOf(p.text).length > 0, key = 'p:' + p.id;
+  const jj = jar(p.jarId), hasBlanks = hasBlanksIn(p), key = 'p:' + p.id;
   return `<article class="card c-${jj.color}${panelKey === key ? ' sel' : ''}" data-key="${esc(key)}">
       <div class="card-top">${tile(jj)}${cardStar('data-star', p)}</div>
       <h3><button class="card-open" data-open="${esc(p.id)}">${esc(p.title)}</button></h3>
@@ -235,7 +348,7 @@ function siteCard(s) {
       <div class="card-top"><span class="tile site-tile" aria-hidden="true">${siteIcon(s)}</span>${cardStar('data-sstar', s)}</div>
       <h3><button class="card-open" data-sopen="${esc(s.id)}">${esc(s.title)}</button></h3>
       <p class="jar-name">${esc(jj.name)} <span class="repo-path">· ${esc(siteDomain(s.url))}</span></p>
-      <p class="preview two">${s.description ? esc(s.description) : (s.needsInfo ? '<i>Filling in details…</i>' : '<i>No description</i>')}</p>
+      <p class="preview two">${s.description ? esc(s.description) : (waiting(s) ? '<i>Filling in details…</i>' : s.needsInfo ? '<i>Its details couldn’t be fetched</i>' : '<i>No description</i>')}</p>
       <div class="card-foot">${cbtn('data-sgo', s.id, 'out', 'Open')}${cbtn('data-slink', s.id, 'link', 'Copy link')}${moreBtn(key, s.title)}</div>
     </article>`;
 }
@@ -268,11 +381,13 @@ function renderSearch(q) {
   }
   /* the section on screen first, then the others in their usual order */
   const order = [section, ...Object.keys(found).filter(k => k !== section)];
-  $('#grid').innerHTML = order.map(k => { const [label, list, card] = found[k]; return list.length ? `<h2 class="group-title">${label} <span>${list.length}</span></h2>` + list.map(card).join('') : ''; }).join('');
+  const rows = order.flatMap(k => { const [label, list, card] = found[k]; return list.length ? [{ head: `<h2 class="group-title">${label} <span>${list.length}</span></h2>` }, ...list.map(x => ({ x, card }))] : []; });
+  $('#grid').innerHTML = firstCards('search ' + section + ' ' + sort + ' ' + lq, rows, r => r.head || r.card(r.x));
 }
 
 function renderMain() {
   const q = $('#q').value.trim();
+  drawRest = null;
   if (q) { renderSearch(q); return; }
   const titles = { all: sec().all, fav: isGits() ? 'Favorite gits' : isSites() ? 'Favorite websites' : 'Favorites', recent: 'Recently used' };
   const j = view.type === 'jar' ? jarList().find(x => x.id === view.id) || jarList()[0] : null;
@@ -296,8 +411,10 @@ function renderMain() {
     $('#grid').innerHTML = `<div class="empty">${html}</div>`;
     return;
   }
-  $('#grid').innerHTML = list.map(isGits() ? repoCard : isSites() ? siteCard : promptCard).join('');
+  $('#grid').innerHTML = firstCards([section, view.type, view.id, sort].join(' '), list, isGits() ? repoCard : isSites() ? siteCard : promptCard);
 }
+$('.main').addEventListener('scroll', moreCards, { passive: true });
+window.addEventListener('resize', moreCards);
 
 const FOCUS_KEYS = ['data-more', 'data-star', 'data-view', 'data-jar', 'data-jar-edit', 'data-copy', 'data-fill', 'data-open', 'data-sort', 'data-section', 'data-rstar', 'data-ropen', 'data-rgo', 'data-rlink', 'data-rclone', 'data-sstar', 'data-sopen', 'data-sgo', 'data-slink'];
 function render() {
@@ -328,10 +445,27 @@ async function copyText(text, msg, btn) {
   }
   if (!ok) { toast('Couldn’t copy. Open the prompt, select the text and press Ctrl+C.', true); return false; }
   toast(msg || 'Copied to your clipboard');
-  if (btn) { const old = btn.innerHTML; if (btn.classList.contains('cbtn')) btn.innerHTML = svg('check'); else btn.textContent = 'Copied'; btn.classList.add('done'); setTimeout(() => { if (btn.isConnected) { btn.innerHTML = old; btn.classList.remove('done'); } }, 1400); }
+  if (btn) {
+    const was = copied.get(btn); /* clicked again while it still shows the tick: keep the real icon, start the time again */
+    if (was) clearTimeout(was.timer);
+    const old = was ? was.old : btn.innerHTML;
+    if (btn.classList.contains('cbtn')) btn.innerHTML = svg('check'); else btn.textContent = 'Copied';
+    btn.classList.add('done');
+    copied.set(btn, { old, timer: setTimeout(() => { copied.delete(btn); if (btn.isConnected) { btn.innerHTML = old; btn.classList.remove('done'); } }, 1400) });
+  }
   return true;
 }
-function markUsed(p) { p.lastUsed = Date.now(); persist(); }
+const copied = new WeakMap(); /* button -> { old: its own icon, timer } */
+const USED_MS = 2000; /* "last used" is written a moment later, with whatever else changed */
+function markUsed(p) { p.lastUsed = Date.now(); persistLater(USED_MS); }
+/* after using something from its card: the Recently used list shows the new order once the "copied" tick is gone. Other
+ * lists keep their place, so cards don't jump away under the mouse. */
+let usedTimer = null;
+function afterUse() {
+  renderSide();
+  clearTimeout(usedTimer);
+  if (view.type === 'recent') usedTimer = setTimeout(() => { if (view.type === 'recent' && !document.querySelector('.overlay.open')) render(); }, 1500);
+}
 
 /* ---------- dialogs ---------- */
 let lastFocus = null;
@@ -351,6 +485,7 @@ function openOverlay(id, focusSel) {
 /* ---------- never throw away what was typed (Escape, a click outside, or the X ask first) ---------- */
 const EDIT_FORMS = ['#editOverlay', '#jarOverlay', '#gitEditOverlay', '#siteEditOverlay'];
 let formSnap = null, discardBack = null;
+let afterDiscard = null; /* what to do once the user agrees to throw the typing away */
 const snapForm = o => JSON.stringify([...o.querySelectorAll('input,textarea,select')].filter(x => !x.closest('.confirm-zone')).map(x => x.type === 'radio' ? x.checked : x.value));
 EDIT_FORMS.forEach(id => {
   const z = document.createElement('div');
@@ -376,6 +511,7 @@ function tryClose() {
   z.querySelector('[data-keep]').focus();
 }
 function keepEditing() {
+  afterDiscard = null;
   const open = document.querySelector('.overlay.open'); if (!open) return;
   open.querySelector('.discard-zone').hidden = true;
   if (discardBack && discardBack.isConnected && open.contains(discardBack)) discardBack.focus();
@@ -383,11 +519,12 @@ function keepEditing() {
 }
 function closeOverlays() {
   if (restoring) return; /* the "please wait" window stays until the work is done */
-  formSnap = null; discardBack = null;
+  formSnap = null; discardBack = null; afterDiscard = null;
+  endLookups();
   if (dlg && $('#dlgOverlay').classList.contains('open')) answerDlg(null); /* closed with Escape, the X or a click outside */
   $$('.overlay.open').forEach(o => o.classList.remove('open'));
   $('.app').inert = false;
-  if (askResolve) { const r = askResolve; askResolve = null; r(false); }
+  if (askResolve) { const r = askResolve; askResolve = null; r(null); } /* closed without an answer */
   if (lastFocus && lastFocus.isConnected && lastFocus.getClientRects().length) lastFocus.focus();
   else if (lastFocus && lastFocus.isConnected) ($('#addBtn') || $('#q')).focus();
   else if (lastFocus && lastFocus.attributes) {
@@ -396,23 +533,24 @@ function closeOverlays() {
     (el || $('#q')).focus();
   }
   lastFocus = null;
+  if (chooseLater) { chooseLater = false; setTimeout(chooseVersion, 0); }
   if (dlgPending) { const p = dlgPending; dlgPending = null; setTimeout(() => { if (!dlg && !dlgPending) showDlg(p); }, 0); } /* a message that waited; a newer one wins */
 }
 
 let askResolve = null;
 function ask(title, detail, yesLabel, danger, noLabel) {
-  if (askResolve) { const r = askResolve; askResolve = null; r(false); } /* a newer question replaces an unanswered one */
+  if (askResolve) { const r = askResolve; askResolve = null; r(null); } /* a newer question replaces an unanswered one */
   $('#askTitle').textContent = title;
   $('#askDetail').textContent = detail;
   $('#askYes').textContent = yesLabel || 'OK';
   $('#askNo').textContent = noLabel || 'Cancel';
   $('#askNo').hidden = noLabel === false; $('#askActions').hidden = false;
-  $('#askYes').className = 'btn ' + (danger ? 'btn-danger' : 'btn-orange');
+  $('#askYes').className = 'btn ' + (danger === 'equal' ? 'btn-ghost' : danger ? 'btn-danger' : 'btn-orange'); /* equal: neither answer is the recommended one */
   openOverlay('#askOverlay', noLabel === false ? '#askYes' : '#askNo');
   return new Promise(res => { askResolve = res; });
 }
 $('#askYes').addEventListener('click', () => { const r = askResolve; askResolve = null; closeOverlays(); if (r) r(true); });
-$('#askNo').addEventListener('click', () => closeOverlays());
+$('#askNo').addEventListener('click', () => { const r = askResolve; askResolve = null; closeOverlays(); if (r) r(false); });
 
 /* ---------- PromptJar's own messages from the app (About, updates), asked by the main process ----------
  * Everything that comes from outside (titles, notes, the file path) is set as text, never as HTML. */
@@ -451,8 +589,8 @@ function updateLine(st, auto) {
     case 'uptodate': return 'You’re up to date.';
     case 'downloading': return 'Downloading ' + v + '… ' + Math.max(0, Math.min(100, Math.round(st.percent) || 0)) + '%';
     case 'ready': return 'PromptJar ' + v + ' is ready. Restart to update.';
-    case 'error': return 'Couldn’t check for updates. Try again later.';
-    default: return auto === false ? 'Automatic checks are off. Turn them on in the Help menu.' : 'PromptJar checks for updates each time it starts.';
+    case 'error': return v ? 'PromptJar ' + v + ' is out, but it didn’t download. Check for updates to try again.' : 'Couldn’t check for updates. Try again later.';
+    default: return ''; /* the switch under it says enough */
   }
 }
 /* news (electron/changelog.cjs): { version, since, changes: [{ version, items }], general }. With `since` it covers several
@@ -484,9 +622,14 @@ function renderDlg(spec) {
     const lt = mk('div'); lt.append(mk('b', '', 'Your library is saved on this computer'), mk('p', 'about-path', spec.path || ''));
     const show = mk('button', 'inline-link', 'Show the folder'); show.type = 'button'; show.dataset.dlgFolder = ''; lt.append(show); libRow.append(lt);
     const priv = mk('div'); priv.innerHTML = ICON_LOCK;
-    const pt = mk('div'); pt.append(mk('b', '', 'Private by design'), mk('p', '', 'PromptJar never sends your prompts anywhere. It only looks up the GitHub and website links you add.')); priv.append(pt);
+    const pt = mk('div'); pt.append(mk('b', '', 'Private by design'), mk('p', '', 'PromptJar never sends your prompts anywhere. It goes online only to look up the links you add and to check for updates.')); priv.append(pt);
     const upd = mk('div', 'about-upd'); upd.innerHTML = ICON_REFRESH;
-    const ut = mk('div'); ut.append(mk('b', '', 'Updates'), mk('p', 'about-upd-text', updateLine(spec.update, spec.autoUpdate))); upd.append(ut);
+    const ut = mk('div'); ut.append(mk('b', '', 'Updates'), mk('p', 'about-upd-text', updateLine(spec.update, spec.autoUpdate)));
+    if (!spec.update || spec.update.state !== 'source') {
+      const lab = mk('label', 'about-auto'), box = mk('input'); box.type = 'checkbox'; box.checked = spec.autoUpdate !== false; box.dataset.dlgAuto = '';
+      lab.append(box, mk('span', '', 'Check automatically when PromptJar starts')); ut.append(lab);
+    }
+    upd.append(ut);
     aboutAuto = spec.autoUpdate !== false;
     facts.append(libRow, priv, upd);
     const center = mk('div', 'about-head'); center.append(mark, mk('span', 'about-ver', 'Version ' + (spec.version || '')), mk('p', 'about-tag', 'A playful library for your AI prompts, GitHub repos and websites, kept in colored jars.'));
@@ -517,10 +660,15 @@ function renderDlg(spec) {
   const btns = Array.isArray(spec.buttons) && spec.buttons.length ? spec.buttons.slice(0, 3) : [{ id: 'ok', label: 'OK', style: 'ink' }];
   btns.forEach(b => { const x = mk('button', 'btn btn-' + ({ orange: 'orange', ink: 'ink', ghost: 'ghost' }[b.style] || 'ghost'), b.label || 'OK'); x.type = 'button'; x.dataset.dlgAnswer = String(b.id || ''); acts.append(x); });
 }
+let lastTyped = 0, dlgTimer = null;
 function showDlg(spec) {
   const open = document.querySelector('.overlay.open');
+  clearTimeout(dlgTimer);
+  /* typing right now (a blank, the search box): a window that takes the keyboard could swallow an Enter. Wait for a pause. */
+  const f = document.activeElement;
+  if (!open && f && f.matches('input:not([type=checkbox]):not([type=radio]),textarea') && Date.now() - lastTyped < 3000) { dlgPending = spec; dlgTimer = setTimeout(() => { if (dlgPending === spec) { dlgPending = null; showDlg(spec); } }, 1000); return; }
   if (open && open.id !== 'dlgOverlay') { dlgPending = spec; return; } /* never cover another window (a form, a question, half-filled blanks): wait until it closes */
-  dlg = spec; renderDlg(spec);
+  dlg = spec; renderDlg(spec); api.dialogShown(spec.id);
   if (open && open.id === 'dlgOverlay') { $('#dlgActions').lastElementChild.focus(); return; }
   openOverlay('#dlgOverlay', '#dlgActions .btn:last-child');
 }
@@ -538,12 +686,17 @@ if (api.onDialog) {
   });
 }
 
+if (api.onProblem) api.onProblem(msg => toast(msg, true));
+const NO_BROWSER = 'Windows couldn’t open your browser. Copy the link and open it yourself.';
+function openFolder() { api.showDataFolder().then(ok => { if (!ok) toast('Windows couldn’t open the PromptJar folder.', true); }, () => toast('Windows couldn’t open the PromptJar folder.', true)); }
+
 /* view + fill blanks */
 function blankValues() { const v = Object.create(null); $$('[data-blank]').forEach(i => { if (i.value.trim()) v[i.dataset.blank] = i.value.trim(); }); return v; }
 function updatePreview() {
   const v = blankValues();
   $('#vText').innerHTML = splitBlanks(current.text).map((part, i) => i % 2 ? (v[part] ? `<strong>${esc(v[part])}</strong>` : `<span class="blank">${esc(part)}</span>`) : esc(part)).join('');
 }
+const MAX_BLANKS = 100;
 let viewSnap = '';
 /* fills the prompt panel; the blank boxes are rebuilt only when the prompt's text changed, so typing in them survives a redraw */
 function fillView(p) {
@@ -557,12 +710,13 @@ function fillView(p) {
   if (snap === viewSnap) { updatePreview(); return; }
   viewSnap = snap;
   $('#vText').innerHTML = withBlanks(p.text);
-  const b = blanksOf(p.text);
-  $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks <span class="optional">(optional)</span></h3>' + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep it as {${esc(x)}}"></div>`).join('') : '';
+  const all = blanksOf(p.text), b = all.slice(0, MAX_BLANKS); /* thousands of boxes would freeze the window */
+  $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks <span class="optional">(optional)</span></h3>' + (all.length > b.length ? `<p class="hint">This prompt has ${all.length} blanks. The first ${b.length} can be filled in here, the rest are copied as they are.</p>` : '') + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep it as {${esc(x)}}"></div>`).join('') : '';
   $('#vFills').hidden = !b.length;
 }
 function openView(p) {
-  current = p; viewSnap = '';
+  if (current !== p) viewSnap = ''; /* opening the one that is already open keeps what was filled in */
+  current = p;
   $('#vDelZone').hidden = true;
   fillView(p);
   openPanel('#viewOverlay', 'p:' + p.id, blanksOf(p.text).length ? '#b0' : '#vCopy');
@@ -631,9 +785,9 @@ $('#editForm').addEventListener('submit', e => {
   if (!okName) { $('#eName').focus(); return; }
   if (!okText) { $('#eText').focus(); return; }
   const description = $('#eDesc').value.trim();
-  if (editing) { Object.assign(editing, { title, description, text, jarId: $('#eJar').value }); toast('Changes saved'); }
-  else { lib.prompts.push({ id: uid(), jarId: $('#eJar').value, title, description, text, fav: false, lastUsed: 0, created: Date.now() }); toast('Prompt saved'); }
-  persist(); closeOverlays(); render();
+  if (editing) { Object.assign(editing, { title, description, text, jarId: $('#eJar').value }); persistAndSay('Changes saved'); }
+  else { lib.prompts.push({ id: uid(), jarId: $('#eJar').value, title, description, text, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Prompt saved'); }
+  closeOverlays(); render();
 });
 
 /* delete from the prompt panel, with an inline "are you sure" */
@@ -667,9 +821,9 @@ $('#jarForm').addEventListener('submit', e => {
   if (!name) { $('#jName').focus(); return; }
   const color = ($('input[name=jColor]:checked') || {}).value || 'peach';
   const icon = ($('input[name=jIcon]:checked') || {}).value || 'star';
-  if (editingJar) { Object.assign(editingJar, { name, color, icon }); toast('Jar saved'); }
-  else { const j = { id: uid(), name, color, icon }; jarList().push(j); view = { type: 'jar', id: j.id }; toast('Jar created'); }
-  persist(); closeOverlays(); render();
+  if (editingJar) { Object.assign(editingJar, { name, color, icon }); persistAndSay('Jar saved'); }
+  else { const j = { id: uid(), name, color, icon }; jarList().push(j); view = { type: 'jar', id: j.id }; persistAndSay('Jar created'); }
+  closeOverlays(); render();
 });
 $('#jDelete').addEventListener('click', () => {
   const j = editingJar; if (!j) return;
@@ -695,26 +849,38 @@ $('#jDelYes').addEventListener('click', () => {
 });
 
 /* backup / restore */
-async function backup() {
+const NOTHING_OPEN = 'Your prompts file couldn’t be opened, so there is nothing to back up yet.';
+const NOT_NOW = 'Your prompts file couldn’t be opened, so a backup can’t replace it now. Close PromptJar and open it again in a minute.';
+let backingUp = null; /* resolves true when the backup is written (or was cancelled), false when it failed */
+function backup() {
+  if (backingUp) return;
+  backingUp = runBackup().finally(() => { backingUp = null; });
+}
+async function runBackup() {
+  if (readOnly) { toast('Couldn’t back up. ' + NOTHING_OPEN, true); return true; } /* only a stand-in is on screen: a backup of it would hold nothing */
   if (saveTimer) saveNow();
-  const r = await api.exportBackup(JSON.parse(JSON.stringify(lib)));
+  let r;
+  try { r = await api.exportBackup(JSON.parse(JSON.stringify(lib))); }
+  catch (e) { r = { ok: false, error: e instanceof RangeError ? 'Your library is too big for one file.' : String(e) }; }
   if (r.ok) toast('Backed up to ' + r.name + (r.noPictures ? ', without website pictures (too big for one file)' : r.missing ? `. ${plural(r.missing, 'website picture')} couldn’t be included` : ''), !!(r.noPictures || r.missing));
   else if (!r.canceled) toast('Couldn’t back up. ' + (r.error || ''), true);
+  return !!(r.ok || r.canceled);
 }
 async function restore() {
   if (restoring) return;
+  if (readOnly) { await ask('That didn’t work', NOT_NOW, 'OK', false, false); return; }
   /* a big backup takes a moment to read after it was picked: a prompt typed meanwhile would be covered by the question below */
-  const r = await whileWaiting('Opening your backup…', 'This can take a moment for a big file.', () => api.importBackup());
+  const r = await whileWaiting('Opening your backup…', 'This can take a moment for a big file.', async () => { const x = await api.importBackup(); return x.ok || x.canceled ? x : { ...x, failed: true }; }); /* failed: a closing window stays open for the message */
   if (r.canceled) return;
   if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK', false, false); return; }
   const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
-  const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.`, 'Replace library', true);
+  const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.${r.damage ? ` Careful: part of this backup is damaged (${r.damage}).` : ''}`, 'Replace library', true);
   if (!yes) { api.restoreCancel(); return; }
   fillHold = true; /* the fill-in must not write into the library being replaced */
   let done = null;
   /* nothing can be added or changed until it is done: it would be in neither the restored library nor the copy */
   try { done = await whileWaiting('Restoring your library…', 'This can take a moment if the backup has many website pictures.', () => restoreNow(r, count)); }
-  catch (e) { done = () => ask('That didn’t work', 'The restore stopped (' + e + ').', 'OK', false, false); }
+  catch (e) { done = stopped('The restore stopped (' + e + ').', 'That didn’t work'); }
   finally { fillHold = false; runFillQueue(); }
   if (done) await done();
 }
@@ -729,20 +895,30 @@ async function whileWaiting(title, detail, work) {
   restoring = work();
   try { return await restoring; } finally { restoring = null; closeOverlays(); }
 }
+/* what to tell the user after a restore that didn't happen; `failed` also keeps a closing window open for it */
+const stopped = (why, title) => Object.assign(() => ask(title || 'Nothing was replaced', why, 'OK', false, false), { failed: true });
 /* -> what to tell the user once the "please wait" window is gone */
 async function restoreNow(r, count) {
   if (saveTimer) saveNow();
   await saving;
   /* the copy kept first is the file on disk: if the latest changes never reached it, restoring would lose them */
-  if (saveFailed) { api.restoreCancel(); return () => ask('Nothing was replaced', 'Your latest changes aren’t saved yet (' + lastError + '), so a restore would lose them. Use Back up to keep them somewhere else, or try again once PromptJar says “Saved on this computer”.', 'OK', false, false); }
+  if (saveFailed) { api.restoreCancel(); return stopped('Your latest changes aren’t saved yet (' + lastError + '), so a restore would lose them. Use Back up to keep them somewhere else, or try again once PromptJar says “Saved on this computer”.'); }
+  return withoutSaves(() => putInPlace(r, count));
+}
+async function putInPlace(r, count) {
   const kept = await api.keepCopy();
-  if (!kept.ok) { api.restoreCancel(); return () => ask('Nothing was replaced', 'PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.', 'OK', false, false); }
-  const pics = r.imagesToken ? await api.restoreImages(r.imagesToken) : { failed: 0 }; /* only adds pictures, never deletes */
-  closePanel(false);
-  lib = r.library; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
-  render(); await saveNow();
-  if (saveFailed) return null; /* "Couldn't save" is already on screen, and PromptJar keeps trying */
-  const lost = pics && pics.failed ? `. ${plural(pics.failed, 'website picture')} couldn’t be put back` : '';
+  if (!kept.ok) { api.restoreCancel(); return stopped('PromptJar couldn’t keep a copy of your current prompts first (' + kept.error + '), so it stopped.'); }
+  const pics = r.imagesToken ? await api.restoreImages(r.imagesToken) : { failed: 0 }; /* adds pictures or repairs broken ones, never deletes */
+  /* on disk first, on screen only once that worked: a failed restore leaves everything as it was */
+  let put = null;
+  const onScreen = JSON.parse(JSON.stringify(lib)); /* if another version came in, this is what must be held safe, not the backup */
+  saving = saving.then(() => api.save(r.library, { onScreen })).then(x => { put = x; }, e => { put = { ok: false, error: String(e) }; });
+  await saving;
+  if (put && put.conflict) { conflict = saveFailed = true; unheld = put.held === false; if (unheld) heldSave = true; otherSaved = put.when || 0; lastError = put.error; setSaved('failed', put.error); return Object.assign(() => { chooseVersion(); }, { failed: true }); }
+  if (!put || !put.ok) return stopped('PromptJar couldn’t save the restored library (' + ((put && put.error) || 'unknown error') + '). Your library is still as it was.');
+  swapLibrary(r.library); setSaved('saved');
+  const bad = pics ? (pics.failed || 0) + (pics.bad || 0) : 0;
+  const lost = bad ? `. ${plural(bad, 'website picture')} couldn’t be put back` : '';
   return () => toast(`Restored ${count(lib)}. Your old library is in ${kept.name}${lost}`, !!lost);
 }
 
@@ -753,10 +929,53 @@ let gFound = null;       /* what we know about the repo in the link box: { owner
 let gAuto = { title: null, desc: null }; /* text the lookup put in; replaced by the next lookup, typing is never replaced */
 let gToken = 0, gTimer = null, gPending = Promise.resolve();
 
-function useRepo(r) { r.lastUsed = Date.now(); persist(); }
-function goRepo(r) { api.openRepo(r.owner, r.repo); useRepo(r); toast('Opening ' + r.owner + '/' + r.repo + ' in your browser'); }
-function copyRepoLink(r, btn) { return copyText(repoUrl(r.owner, r.repo), 'Link copied', btn).then(ok => { if (ok) { useRepo(r); renderSide(); } }); }
-function copyRepoClone(r, btn) { return copyText(cloneCommand(r.owner, r.repo), 'Download command copied', btn).then(ok => { if (ok) { useRepo(r); renderSide(); } }); }
+/* ---------- shared by the git and website forms ---------- */
+let formGen = 0;         /* goes up each time a form opens or closes: a Save that waited for a lookup may only save the form it was pressed in */
+let submitting = null;   /* the Save that is waiting for its lookup; changing the link ends it, so Save can be pressed again */
+const LINK_MAX = 2000;
+const TOO_LONG = 'That link is too long to save (2,000 characters at most).';
+function endLookups() {
+  emptied.clear();
+  formGen++; submitting = null;
+  clearTimeout(gTimer); gTimer = null; gToken++; gPending = Promise.resolve();
+  clearTimeout(sTimer); sTimer = null; sToken++; sPending = Promise.resolve();
+  api.cancelLookup();
+}
+/* wait for the lookup that belongs to this form. -> true if the same form is still open with the same link */
+async function readyToSave(urlSel, waitFor) {
+  if (submitting) return false; /* pressed twice */
+  const mine = submitting = {}, gen = formGen, link = $(urlSel).value;
+  let still;
+  try { await waitFor(); } finally { still = submitting === mine; if (still) submitting = null; }
+  return still && gen === formGen && $(urlSel).value === link;
+}
+/* which of the title, description and note did the user type: not what was there when the form opened, nor what a lookup put in */
+function typedIn(sels, base, auto) {
+  const out = {};
+  for (const k of ['title', 'desc', 'note']) { const v = $(sels[k]).value; if (v.trim() && v !== base[k] && v !== auto[k]) out[k] = v; }
+  return out;
+}
+const G_FIELDS = { title: '#gTitle', desc: '#gDesc', note: '#gNote' }, S_FIELDS = { title: '#sTitle', desc: '#sDesc', note: '#sNote' };
+const readFields = sels => ({ title: $(sels.title).value, desc: $(sels.desc).value, note: $(sels.note).value });
+let gBase = {}, sBase = {}; /* the fields as they were when the form opened */
+/* put typed text into the other form (it counts as typing there too, so closing that form asks first) */
+function carryOver(sels, typed) { for (const k of Object.keys(typed)) $(sels[k]).value = typed[k]; }
+/* leave a form for something else: ask first if there is typing in it (the pasted link alone doesn't count) */
+function leaveForm(typed, then) {
+  if (!Object.keys(typed).length) { closeOverlays(); then(); return; }
+  tryClose();
+  if (document.querySelector('.overlay.open')) afterDiscard = then; else then();
+}
+/* open a link in the browser, and say so if Windows couldn't */
+function goOut(opening, open, used) {
+  toast(opening);
+  open.then(ok => { if (ok) { used(); afterUse(); syncPanel(); } else toast(NO_BROWSER, true); }, () => toast(NO_BROWSER, true));
+}
+
+function useRepo(r) { r.lastUsed = Date.now(); persistLater(USED_MS); }
+function goRepo(r) { goOut('Opening ' + r.owner + '/' + r.repo + ' in your browser', api.openRepo(r.owner, r.repo), () => useRepo(r)); }
+function copyRepoLink(r, btn) { return copyText(repoUrl(r.owner, r.repo), 'Link copied', btn).then(ok => { if (ok) { useRepo(r); afterUse(); } }); }
+function copyRepoClone(r, btn) { return copyText(cloneCommand(r.owner, r.repo), 'Download command copied', btn).then(ok => { if (ok) { useRepo(r); afterUse(); } }); }
 
 function openGitView(r) {
   currentRepo = r;
@@ -784,21 +1003,51 @@ function autoFill(set) {
   set();
   if (clean) formSnap = snapForm(o);
 }
+/* descriptions emptied by hand: a lookup that comes in later leaves them empty (until the link changes again) */
+const emptied = new Set();
 function fillAuto(sel, key, val) {
-  const el = $(sel);
+  const el = $(sel); if (emptied.has(el.id)) return;
   if (el.value.trim() && el.value !== gAuto[key]) return; /* the user typed here: leave it */
   autoFill(() => { el.value = val; gAuto[key] = val; });
   if (sel === '#gTitle' && val) { $('#fgTitle').classList.remove('invalid'); el.removeAttribute('aria-invalid'); }
 }
+/* what the lookup found, if it was for this link */
+const foundFor = p => (gFound && sameRepo(gFound.asked, p) ? gFound : null);
+/* the link changed: take out what the last lookup filled in, never what was typed */
+function dropAuto(sels, auto) {
+  for (const k of ['title', 'desc']) if (auto[k] && $(sels[k]).value === auto[k]) autoFill(() => { $(sels[k]).value = ''; });
+  auto.title = auto.desc = null;
+}
+/* a saved git or website got another link. Its title and description belong to the old one: what the user didn't retype in
+ * this form stays only if they want that. Saving waits for the answer.
+ * neu: what the new link gave; found: did it give any details */
+const FIELD_NAMES = { title: 'title', desc: 'description' };
+const staleFields = (sels, base, neu) => ['title', 'desc'].filter(k => { const v = $(sels[k]).value; return v.trim() && v === base[k] && v.trim() !== (neu[k] || '').trim(); });
+function moveQuestion(sels, base, neu, found) {
+  const stale = staleFields(sels, base, neu);
+  if (!stale.length) return null;
+  const what = stale.map(k => FIELD_NAMES[k]).join(' and '), them = stale.length > 1 ? 'them' : 'it';
+  return { neu, text: found && stale.every(k => neu[k]) ? (stale.length > 1 ? `New details found. Replace your ${what} with them?` : `This link has its own ${what}. Replace yours with it?`) : `Your ${what} came with the old link. Keep ${them}, or start fresh?`, yes: found && stale.every(k => neu[k]) ? 'Replace' : 'Start fresh' };
+}
+function useMove(sels, base, auto, move) {
+  for (const k of staleFields(sels, base, move.neu)) autoFill(() => { $(sels[k]).value = auto[k] = move.neu[k] || ''; });
+}
+let gMove = null, sMove = null; /* the open question, or null */
+function setGMove(m) { gMove = m; $('#gMoveZone').hidden = !m; if (m) { $('#gMoveText').textContent = m.text; $('#gMoveUse').textContent = m.yes; } }
+function setSMove(m) { sMove = m; if (m) { $('#sAgainText').textContent = m.text; $('#sAgainUse').textContent = m.yes; $('#sAgainZone').hidden = false; } }
+$('#gMoveKeep').addEventListener('click', () => { setGMove(null); $('#gTitle').focus(); });
+$('#gMoveUse').addEventListener('click', () => { if (gMove) useMove(G_FIELDS, gBase, gAuto, gMove); setGMove(null); $('#gTitle').focus(); });
 function showDup(text) {
   const p = parseRepoUrl(text);
-  const dup = p && lib.repos.find(x => x !== editingRepo && sameRepo(x, p));
+  const now = p && foundFor(p); /* the name GitHub uses today, if the project was renamed */
+  const dup = p && lib.repos.find(x => x !== editingRepo && (sameRepo(x, p) || (now && sameRepo(x, now))));
   $('#gDup').hidden = !dup;
   if (dup) { $('#gDupText').textContent = `Already in your library, in “${rjar(dup.jarId).name}”.`; $('#gDupOpen').dataset.id = dup.id; }
   return dup;
 }
 
-function openGitEdit(r, link) {
+function openGitEdit(r, link, typed) {
+  endLookups();
   editingRepo = r || null;
   $('#gTitleHead').textContent = r ? 'Edit git' : 'Add a git';
   $('#gSave').textContent = r ? 'Save changes' : 'Save git';
@@ -808,13 +1057,15 @@ function openGitEdit(r, link) {
   $('#gDesc').value = r ? r.description : '';
   $('#gNote').value = r ? r.note : '';
   $('#gJar').value = r ? r.jarId : (isGits() && view.type === 'jar' ? view.id : lib.repoJars[0].id);
-  gFound = r ? { owner: r.owner, repo: r.repo, stars: r.stars, language: r.language, pushedAt: r.pushedAt } : null;
-  gAuto = { title: null, desc: null }; gToken++; clearTimeout(gTimer); gTimer = null;
+  gFound = r ? { asked: { owner: r.owner, repo: r.repo }, owner: r.owner, repo: r.repo, stars: r.stars, language: r.language, pushedAt: r.pushedAt } : null;
+  /* a title that is still the repo's own name changes along with the link; anything else is asked about (gMove) */
+  gAuto = { title: r && r.title === r.repo ? r.title : null, desc: null }; setGMove(null); gBase = readFields(G_FIELDS);
   setLookup(r ? '' : 'Paste a link and the title and description fill in by themselves.'); renderGMeta();
   $('#gDup').hidden = true; $('#gSiteOffer').hidden = true;
   ['#fgUrl', '#fgTitle'].forEach(f => $(f).classList.remove('invalid'));
   ['#gUrl', '#gTitle'].forEach(f => $(f).removeAttribute('aria-invalid'));
   openOverlay('#gitEditOverlay', link ? '#gTitle' : '#gUrl');
+  if (typed) carryOver(G_FIELDS, typed);
   if (link) lookup();
 }
 
@@ -822,47 +1073,53 @@ function lookup() {
   clearTimeout(gTimer); gTimer = null;
   const text = $('#gUrl').value.trim(), token = ++gToken;
   const p = parseRepoUrl(text);
+  if (!p || !foundFor(p)) dropAuto(G_FIELDS, gAuto);
+  setGMove(null);
+  const moved = !!editingRepo && !!p && !sameRepo(editingRepo, p);
   showDup(text);
   $('#gSiteOffer').hidden = !!p || !normalizeSiteUrl(text) || !/[./]/.test(text);
-  if (!text) { setLookup(''); return Promise.resolve(); }
-  if (!p) { gFound = null; renderGMeta(); setLookup('That doesn’t look like a GitHub repo link yet.', 'warn'); return Promise.resolve(); }
-  if (!gFound || !sameRepo(gFound, p)) { gFound = { owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 }; renderGMeta(); }
+  gPending = Promise.resolve();
+  if (!p) { gFound = null; renderGMeta(); setLookup(!text ? '' : text.length > LINK_MAX ? TOO_LONG : 'That doesn’t look like a GitHub repo link yet.', text ? 'warn' : ''); return gPending; }
+  if (!foundFor(p)) { gFound = { asked: p, owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 }; renderGMeta(); }
   setLookup('Looking it up on GitHub…', 'busy');
-  gPending = api.repoInfo(text).then(res => {
+  gPending = api.repoInfo(text).catch(() => null).then(res => {
     if (token !== gToken || !$('#gitEditOverlay').classList.contains('open')) return; /* an older lookup, or the dialog closed */
     if (res && res.ok) {
       const i = res.info;
-      gFound = { owner: i.owner, repo: i.repo, stars: i.stars, language: i.language, pushedAt: i.pushedAt };
+      gFound = { asked: p, owner: i.owner || p.owner, repo: i.repo || p.repo, stars: i.stars, language: i.language, pushedAt: i.pushedAt };
       fillAuto('#gTitle', 'title', i.title); fillAuto('#gDesc', 'desc', i.description);
-      setLookup('Found it on GitHub', 'ok');
+      setLookup(sameRepo(gFound, p) ? 'Found it on GitHub' : 'Found it on GitHub. It’s called ' + gFound.owner + '/' + gFound.repo + ' now.', 'ok');
+      if (moved) setGMove(moveQuestion(G_FIELDS, gBase, { title: i.title, desc: i.description }, true));
+      showDup(text);
     } else {
       fillAuto('#gTitle', 'title', p.repo);
+      if (moved) setGMove(moveQuestion(G_FIELDS, gBase, { title: p.repo }, false));
       setLookup((res && res.error) || 'Couldn’t look it up. You can type the title yourself.', 'warn');
     }
     renderGMeta();
-  }, () => { if (token === gToken) setLookup('Couldn’t look it up. You can type the title yourself.', 'warn'); });
+  });
   return gPending;
 }
 
 $('#gitForm').addEventListener('submit', async e => {
   e.preventDefault();
-  if (gTimer) lookup();     /* typed and pressed Enter at once: look it up first */
-  await gPending;
-  if (!$('#gitEditOverlay').classList.contains('open')) return;
+  /* typed and pressed Enter at once: look it up first */
+  if (!await readyToSave('#gUrl', () => { if (gTimer) lookup(); return gPending; })) return;
   const p = parseRepoUrl($('#gUrl').value);
   $('#fgUrl').classList.toggle('invalid', !p); $('#gUrl').setAttribute('aria-invalid', !p);
   if (!p) { $('#gUrl').focus(); return; }
+  if (gMove && staleFields(G_FIELDS, gBase, gMove.neu).length) { $('#gMoveUse').focus(); return; } /* answer first */
   const title = $('#gTitle').value.trim();
   $('#fgTitle').classList.toggle('invalid', !title); $('#gTitle').setAttribute('aria-invalid', !title);
   if (!title) { $('#gTitle').focus(); return; }
   if (showDup($('#gUrl').value)) { $('#gDupOpen').focus(); return; }
-  const info = gFound && sameRepo(gFound, p) ? gFound : { owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 };
+  const info = foundFor(p) || { owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 };
   const fields = { owner: info.owner, repo: info.repo, title, description: $('#gDesc').value.trim(), note: $('#gNote').value.trim(), jarId: $('#gJar').value, stars: info.stars, language: info.language, pushedAt: info.pushedAt };
-  if (editingRepo) { Object.assign(editingRepo, fields); toast('Changes saved'); }
-  else { lib.repos.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); toast('Git saved'); }
-  persist(); closeOverlays(); render();
+  if (editingRepo) { Object.assign(editingRepo, fields); persistAndSay('Changes saved'); }
+  else { lib.repos.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Git saved'); }
+  closeOverlays(); render();
 });
-$('#gDupOpen').addEventListener('click', () => { const r = repoById($('#gDupOpen').dataset.id); if (r) { closeOverlays(); openGitView(r); } });
+$('#gDupOpen').addEventListener('click', () => { const r = repoById($('#gDupOpen').dataset.id); if (r) leaveForm(typedIn(G_FIELDS, gBase, gAuto), () => { if (lib.repos.includes(r)) openGitView(r); }); });
 
 $('#gvDelete').addEventListener('click', () => { $('#gvDelZone').hidden = false; $('#gvDelNo').focus(); });
 $('#gvDelNo').addEventListener('click', () => { $('#gvDelZone').hidden = true; $('#gvDelete').focus(); });
@@ -877,12 +1134,13 @@ let currentSite = null;  /* website open in the view dialog */
 let editingSite = null;  /* website in the edit dialog (null = new) */
 let sFound = null;       /* pictures known for the link in the box: { url, icon, image } */
 let sAuto = { title: null, desc: null };
+let sOpen = { icon: '', image: '' }; /* the website's pictures when the form opened */
 let sToken = 0, sTimer = null, sPending = Promise.resolve(), sAgainInfo = null;
 const siteFormOpen = () => $('#siteEditOverlay').classList.contains('open');
 
-function useSite(s) { s.lastUsed = Date.now(); persist(); }
-function goSite(s) { api.openSite(s.url); useSite(s); toast('Opening ' + siteDomain(s.url) + ' in your browser'); }
-function copySiteLink(s, btn) { return copyText(s.url, 'Link copied', btn).then(ok => { if (ok) { useSite(s); renderSide(); } }); }
+function useSite(s) { s.lastUsed = Date.now(); persistLater(USED_MS); }
+function goSite(s) { goOut('Opening ' + siteDomain(s.url) + ' in your browser', api.openSite(s.url), () => useSite(s)); }
+function copySiteLink(s, btn) { return copyText(s.url, 'Link copied', btn).then(ok => { if (ok) { useSite(s); afterUse(); } }); }
 
 function openSiteView(s) {
   currentSite = s;
@@ -911,7 +1169,7 @@ function renderSPics() {
 }
 function sFillAuto(sel, key, val) {
   const el = $(sel);
-  if (el.value.trim() && el.value !== sAuto[key]) return; /* the user typed here: leave it */
+  if (emptied.has(el.id) || (el.value.trim() && el.value !== sAuto[key])) return; /* the user typed here: leave it */
   autoFill(() => { el.value = val; sAuto[key] = val; });
   if (sel === '#sTitle' && val) { $('#fsTitle').classList.remove('invalid'); el.removeAttribute('aria-invalid'); }
 }
@@ -924,7 +1182,8 @@ function showSiteDup(text) {
 }
 
 /* link: optional, fills the link box and looks it up right away (smart Add, "save it as a website instead") */
-function openSiteEdit(s, link) {
+function openSiteEdit(s, link, typed) {
+  endLookups();
   editingSite = s || null;
   $('#sTitleHead').textContent = s ? 'Edit website' : 'Add a website';
   $('#sSave').textContent = s ? 'Save changes' : 'Save website';
@@ -935,13 +1194,15 @@ function openSiteEdit(s, link) {
   $('#sNote').value = s ? s.note : '';
   $('#sJar').value = s ? s.jarId : (isSites() && view.type === 'jar' ? view.id : lib.siteJars[0].id);
   sFound = s ? { url: s.url, icon: s.icon, image: s.image } : null;
-  sAuto = { title: null, desc: null }; sAgainInfo = null; sToken++; clearTimeout(sTimer); sTimer = null; sPending = Promise.resolve();
+  sOpen = { icon: s ? s.icon : '', image: s ? s.image : '' };
+  sAuto = { title: null, desc: null }; sAgainInfo = null; setSMove(null); sBase = readFields(S_FIELDS);
   setSLookup(s ? '' : 'Paste a link and the title, description and pictures fill in by themselves.'); renderSPics();
   $('#sAgain').hidden = !s;
   ['#sDup', '#sGitOffer', '#sAgainZone'].forEach(x => { $(x).hidden = true; });
   ['#fsUrl', '#fsTitle'].forEach(f => $(f).classList.remove('invalid'));
   ['#sUrl', '#sTitle'].forEach(f => $(f).removeAttribute('aria-invalid'));
   openOverlay('#siteEditOverlay', link ? '#sTitle' : '#sUrl');
+  if (typed) carryOver(S_FIELDS, typed);
   if (link) siteLookup(false);
 }
 
@@ -951,61 +1212,78 @@ function siteLookup(again) {
   const text = $('#sUrl').value.trim(), token = ++sToken;
   const url = normalizeSiteUrl(text);
   $('#sGitOffer').hidden = !parseRepoUrl(text);
-  $('#sAgainZone').hidden = true;
+  $('#sAgainZone').hidden = true; sAgainInfo = null; setSMove(null);
+  if (!url || !sFound || !isSameSite(sFound.url, url)) dropAuto(S_FIELDS, sAuto);
   showSiteDup(text);
   if (!text) { setSLookup(''); sPending = Promise.resolve(); return sPending; }
-  if (!url) { setSLookup('That doesn’t look like a web link yet.', 'warn'); sPending = Promise.resolve(); return sPending; }
+  if (!url) { setSLookup(text.length > LINK_MAX ? TOO_LONG : 'That doesn’t look like a web link yet.', 'warn'); sPending = Promise.resolve(); return sPending; }
   if (sFound && !isSameSite(sFound.url, url)) { sFound = null; renderSPics(); }
+  const home = !!editingSite && isSameSite(editingSite.url, url);
+  if (home && !sFound) { sFound = { url, ...sOpen }; renderSPics(); } /* the old link is back, and so are its pictures */
+  /* a saved website got another link: its old title and description stay only if the user wants that */
+  const moved = !!editingSite && !home;
+  if (moved) again = false;
   setSLookup('Looking it up…', 'busy');
-  sPending = api.siteInfo(text).then(res => {
+  sPending = api.siteInfo(text).catch(() => null).then(res => {
     if (token !== sToken || !siteFormOpen()) return; /* an older lookup, or the dialog closed */
     if (res && res.ok) {
       const i = res.info, old = sFound || {};
-      sFound = { url, icon: i.icon || old.icon || '', image: i.image || old.image || '' };
+      sFound = { url, icon: i.icon || old.icon || '', image: i.image || old.image || '', got: !i.empty };
       if (again && !i.empty) {
         const t = $('#sTitle').value.trim(), d = $('#sDesc').value.trim();
-        if ((t && t !== i.title) || (d && i.description && d !== i.description)) { sAgainInfo = i; $('#sAgainZone').hidden = false; $('#sAgainUse').focus(); }
+        if ((t && t !== i.title) || (d && i.description && d !== i.description)) { sAgainInfo = i; $('#sAgainText').textContent = 'New details found. Replace your title and description with them?'; $('#sAgainUse').textContent = 'Replace'; $('#sAgainZone').hidden = false; $('#sAgainUse').focus(); }
         else { $('#sTitle').value = i.title || t; $('#sDesc').value = i.description || d; }
       } else if (!again) { sFillAuto('#sTitle', 'title', i.title); sFillAuto('#sDesc', 'desc', i.description); }
+      if (moved) setSMove(moveQuestion(S_FIELDS, sBase, { title: i.title || siteDomain(url), desc: i.description }, !i.empty));
       setSLookup(i.empty ? 'This site didn’t share its details. Type a title if you like.' : 'Found it', i.empty ? '' : 'ok');
     } else {
       if (!again) sFillAuto('#sTitle', 'title', siteDomain(url));
+      if (moved) setSMove(moveQuestion(S_FIELDS, sBase, { title: siteDomain(url) }, false));
       setSLookup((res && res.error) || 'Couldn’t look it up. You can type the title yourself.', 'warn');
     }
     renderSPics();
-  }, () => { if (token === sToken) setSLookup('Couldn’t look it up. You can type the title yourself.', 'warn'); });
+  });
   return sPending;
 }
 
 $('#siteForm').addEventListener('submit', async e => {
   e.preventDefault();
-  if (sTimer) siteLookup(false);  /* typed and pressed Enter at once: look it up first */
-  await sPending;
-  if (!siteFormOpen()) return;
+  /* typed and pressed Enter at once: look it up first */
+  if (!await readyToSave('#sUrl', () => { if (sTimer) siteLookup(false); return sPending; })) return;
   const url = normalizeSiteUrl($('#sUrl').value);
   $('#fsUrl').classList.toggle('invalid', !url); $('#sUrl').setAttribute('aria-invalid', !url);
   if (!url) { $('#sUrl').focus(); return; }
+  if (sMove && staleFields(S_FIELDS, sBase, sMove.neu).length) { $('#sAgainUse').focus(); return; } /* answer first */
   const title = $('#sTitle').value.trim();
   $('#fsTitle').classList.toggle('invalid', !title); $('#sTitle').setAttribute('aria-invalid', !title);
   if (!title) { $('#sTitle').focus(); return; }
   if (showSiteDup(url)) { $('#sDupOpen').focus(); return; }
   const pics = sFound && isSameSite(sFound.url, url) ? sFound : { icon: '', image: '' };
   const fields = { url, title, description: $('#sDesc').value.trim(), note: $('#sNote').value.trim(), jarId: $('#sJar').value, icon: pics.icon || '', image: pics.image || '', needsInfo: false };
-  if (editingSite) { Object.assign(editingSite, fields); toast('Changes saved'); }
-  else { lib.sites.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); toast('Website saved'); }
-  persist(); closeOverlays(); render();
+  if (editingSite && isSameSite(editingSite.url, url) && !pics.got) {
+    /* the bookmark fill-in may have added details since this form opened: what wasn't touched here keeps the newest */
+    const typed = $('#sTitle').value !== sBase.title || $('#sDesc').value !== sBase.desc;
+    if ($('#sTitle').value === sBase.title) fields.title = editingSite.title; else delete editingSite.autoTitle;
+    if ($('#sDesc').value === sBase.desc) fields.description = editingSite.description;
+    for (const k of ['icon', 'image']) if (!pics[k] || pics[k] === sOpen[k]) fields[k] = editingSite[k];
+    fields.needsInfo = !!editingSite.needsInfo && !(typed && (editingSite.infoTries || !waiting(editingSite))); /* one whose lookup failed is done once its details are typed by hand; a new note or jar changes nothing */
+  }
+  if (editingSite) { Object.assign(editingSite, fields); if (!fields.needsInfo) { delete editingSite.autoTitle; delete editingSite.infoTries; } persistAndSay('Changes saved'); }
+  else { lib.sites.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Website saved'); }
+  closeOverlays(); render();
 });
-$('#sDupOpen').addEventListener('click', () => { const s = siteById($('#sDupOpen').dataset.id); if (s) { closeOverlays(); openSiteView(s); } });
+$('#sDupOpen').addEventListener('click', () => { const s = siteById($('#sDupOpen').dataset.id); if (s) leaveForm(typedIn(S_FIELDS, sBase, sAuto), () => { if (lib.sites.includes(s)) openSiteView(s); }); });
 $('#sAgain').addEventListener('click', () => siteLookup(true));
-$('#sAgainKeep').addEventListener('click', () => { $('#sAgainZone').hidden = true; sAgainInfo = null; $('#sAgain').focus(); });
+$('#sAgainKeep').addEventListener('click', () => { $('#sAgainZone').hidden = true; sAgainInfo = null; const m = sMove; setSMove(null); $(m ? '#sTitle' : '#sAgain').focus(); });
 $('#sAgainUse').addEventListener('click', () => {
+  if (sMove) { useMove(S_FIELDS, sBase, sAuto, sMove); setSMove(null); $('#sAgainZone').hidden = true; $('#sTitle').focus(); return; }
   const i = sAgainInfo; if (!i) return;
   $('#sTitle').value = i.title || $('#sTitle').value; if (i.description) $('#sDesc').value = i.description;
   $('#sAgainZone').hidden = true; sAgainInfo = null; $('#sTitle').focus();
 });
-/* a GitHub repo pasted as a website, or a website pasted as a git: move it to the right form */
-$('#sToGit').addEventListener('click', () => { const link = $('#sUrl').value.trim(); closeOverlays(); setSection('gits'); openGitEdit(null, link); });
-$('#gToSite').addEventListener('click', () => { const link = $('#gUrl').value.trim(); closeOverlays(); setSection('sites'); openSiteEdit(null, link); });
+/* a GitHub repo pasted as a website, or a website pasted as a git: move it to the right form, with what was typed */
+$('#sToGit').addEventListener('click', () => { const link = $('#sUrl').value.trim(), typed = typedIn(S_FIELDS, sBase, sAuto); closeOverlays(); setSection('gits'); openGitEdit(null, link, typed); });
+$('#gToSite').addEventListener('click', () => { const link = $('#gUrl').value.trim(), typed = typedIn(G_FIELDS, gBase, gAuto); closeOverlays(); setSection('sites'); openSiteEdit(null, link, typed); });
 
 $('#svDelete').addEventListener('click', () => { $('#svDelZone').hidden = false; $('#svDelNo').focus(); });
 $('#svDelNo').addEventListener('click', () => { $('#svDelZone').hidden = true; $('#svDelete').focus(); });
@@ -1015,12 +1293,16 @@ $('#svDelYes').addEventListener('click', () => {
   closePanel(false); persist(); render(); $('#q').focus(); toast('Website deleted');
 });
 
-function setSection(s) { if (s === section) return; closePanel(false); section = s; view = { type: 'all', id: null }; $('#q').value = ''; render(); }
+function setSection(s) {
+  if (s === section) { if ($('#q').value) { $('#q').value = ''; render(); } return; } /* a search is on: the click ends it */
+  closePanel(false); section = s; view = { type: 'all', id: null }; $('#q').value = ''; render();
+}
 
 /* ---------- import bookmarks ---------- */
 let iFolders = [];  /* folders of the chosen profile: { path, name, depth, links } */
 let iToken = 0;
-const siteKeyOf = url => window.PJSiteLink.siteKey(url);
+const keyCache = new Map(); /* link -> its key: working it out for thousands of links on every tick is slow */
+function siteKeyOf(url) { let k = keyCache.get(url); if (k === undefined) { if (keyCache.size > 50000) keyCache.clear(); k = window.PJSiteLink.siteKey(url); keyCache.set(url, k); } return k; }
 async function openImport() {
   const token = ++iToken;
   iFolders = [];
@@ -1037,8 +1319,8 @@ async function openImport() {
 async function loadImportFolders() {
   const token = ++iToken;
   $('#iList').innerHTML = ''; $('#iSum').textContent = 'Reading bookmarks…'; $('#iGo').disabled = true;
-  let folders = [];
-  try { folders = await api.bookmarkFolders($('#iFrom').value); } catch (e) { /* unreadable */ }
+  let folders = [], readable = false;
+  try { const r = await api.bookmarkFolders($('#iFrom').value); folders = r.folders; readable = r.ok; } catch (e) { /* unreadable */ }
   if (token !== iToken || !$('#importOverlay').classList.contains('open')) return;
   iFolders = folders;
   const jarOpts = lib.siteJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
@@ -1048,7 +1330,7 @@ async function loadImportFolders() {
       <label class="import-tick"><input type="checkbox" data-ifold="${i}"><span class="import-name" title="${esc(f.path)}">${esc(f.name)}</span><span class="count">${plural(f.links.length, 'link')}</span></label>
       <select data-idest="${i}" aria-label="Jar for ${esc(f.path)}">${same ? '' : `<option value="new">New jar “${esc(f.name)}”</option>`}${jarOpts}</select>
     </div>`;
-  }).join('') : '<p class="hint">This profile has no bookmarks.</p>';
+  }).join('') : `<p class="hint">${readable ? 'This profile has no bookmarks.' : 'PromptJar couldn’t read the bookmarks of this profile. Close that browser, then choose the profile again.'}</p>`;
   folders.forEach((f, i) => { const same = lib.siteJars.find(j => j.name.toLowerCase() === f.name.toLowerCase()); if (same) $(`[data-idest="${i}"]`).value = same.id; });
   updateImportSum();
 }
@@ -1099,7 +1381,7 @@ $('#iGo').addEventListener('click', () => {
       jarFor.set(i, j.id);
     }
     /* created counts down so the first bookmark shows first under "Recent" */
-    lib.sites.push({ id: uid(), url: link.url, title: link.title || siteDomain(link.url), description: '', note: '', jarId: jarFor.get(i), icon: '', image: '', fav: false, lastUsed: 0, created: now - n, needsInfo: true });
+    lib.sites.push({ id: uid(), url: link.url, title: link.title || siteDomain(link.url), description: '', note: '', jarId: jarFor.get(i), icon: '', image: '', fav: false, lastUsed: 0, created: now - n, needsInfo: true, ...(link.title ? {} : { autoTitle: true }) });
   });
   persist(); closeOverlays(); setSection('sites'); view = { type: 'all', id: null }; render();
   toast(`Imported ${plural(plan.length, 'website')}${made.length ? ` into ${plural(made.length, 'new jar')}` : ''}${skipped ? `. ${skipped} already saved` : ''}`);
@@ -1109,17 +1391,25 @@ $('#iGo').addEventListener('click', () => {
 /* one website's details changed in the background: redraw its card only (the whole view if a search is on, or the
  * card holds the keyboard focus) */
 function redrawSite(s) {
+  if (currentSite === s) syncPanel(); /* open beside the cards: show what came in */
   const btn = document.querySelector(`[data-sopen="${CSS.escape(s.id)}"]`), card = btn && btn.closest('.card');
   if ($('#q').value.trim() || (card && card.contains(document.activeElement))) { render(); return; }
   if (card) card.outerHTML = siteCard(s);
 }
 /* background fill-in: one site at a time, about a second apart. Sites waiting carry needsInfo, so it resumes after a restart. */
 let fillRunning = false, fillPaused = false, fillHold = false, fillDone = 0;
-const fillWaiting = () => lib.sites.filter(s => s.needsInfo);
+/* a lookup that failed (offline, site down) is tried again at the next start, three times in all (infoTries, saved with
+ * the website), or with "Try again". Until one works, the website keeps needsInfo and counts as failed. */
+const FILL_TRIES = 3;
+const fillTried = new Map(); /* id -> the link that failed since PromptJar started */
+const waiting = s => !!s.needsInfo && fillTried.get(s.id) !== s.url && !(s.infoTries >= FILL_TRIES);
 function updateFillStatus() {
-  const left = fillWaiting().length;
+  let left = 0, failed = 0;
+  for (const s of lib.sites) { if (waiting(s)) left++; else if (s.needsInfo) failed++; }
   if (!left) fillDone = 0;
-  $('#fillStatus').hidden = !left;
+  $('#fillStatus').hidden = !left && !failed;
+  $('#fillPause').dataset.again = left ? '' : '1';
+  if (!left && failed) { $('#fillText').textContent = `Couldn’t get the details of ${plural(failed, 'website')}.`; $('#fillPause').textContent = 'Try again'; return; }
   $('#fillText').textContent = fillPaused ? `Details paused, ${left} to go.` : `Filling in details… ${fillDone + 1} of ${fillDone + left}`;
   $('#fillPause').textContent = fillPaused ? 'Resume' : 'Pause';
 }
@@ -1128,26 +1418,33 @@ async function runFillQueue() {
   fillRunning = true;
   try {
     while (!fillPaused && !fillHold) {
-      const s = fillWaiting().sort((a, b) => b.created - a.created)[0];
+      let s = null;
+      for (const x of lib.sites) if (waiting(x) && (!s || x.created > s.created)) s = x; /* newest first */
       if (!s) break;
       updateFillStatus();
+      const url = s.url;
       let res = null;
-      try { res = await api.siteInfo(s.url); } catch (e) { /* counts as done */ }
-      if (lib.sites.includes(s) && s.needsInfo) { /* not deleted, restored over or saved by hand meanwhile */
+      try { res = await api.siteInfo(url, true); } catch (e) { /* counts as failed */ }
+      if (fillHold) break; /* the library is being replaced: this one stays waiting */
+      if (lib.sites.includes(s) && s.needsInfo && s.url === url) { /* not deleted, restored over or saved by hand meanwhile */
         if (res && res.ok) {
           const i = res.info;
-          if ((!s.title || s.title === siteDomain(s.url)) && i.title) s.title = i.title; /* never replaces the bookmark's own name */
+          if ((!s.title || s.autoTitle) && i.title) s.title = i.title; /* never replaces the bookmark's own name */
           if (!s.description) s.description = i.description || '';
           if (!s.icon) s.icon = i.icon || '';
           if (!s.image) s.image = i.image || '';
         }
-        s.needsInfo = false; fillDone++; persistLater(); redrawSite(s);
+        if (!res || !res.ok) { s.infoTries = (s.infoTries || 0) + 1; fillTried.set(s.id, url); }
+        else { s.needsInfo = false; delete s.infoTries; delete s.autoTitle; }
+        fillDone++; persistLater(); redrawSite(s);
       }
       await new Promise(r => setTimeout(r, 1000));
     }
   } finally { fillRunning = false; updateFillStatus(); if (saveTimer) persist(); /* the fill-in stopped or finished: save now, not in 5 s */ }
 }
-$('#fillPause').addEventListener('click', () => { fillPaused = !fillPaused; updateFillStatus(); if (!fillPaused) runFillQueue(); });
+$('#fillPause').addEventListener('click', () => {
+  if ($('#fillPause').dataset.again) { for (const s of lib.sites) delete s.infoTries; fillTried.clear(); fillPaused = false; persistLater(); render(); runFillQueue(); return; }
+  fillPaused = !fillPaused; updateFillStatus(); if (!fillPaused) runFillQueue(); });
 
 /* ---------- the one Add button ---------- */
 let copiedLink = null, menuToken = 0;
@@ -1238,18 +1535,18 @@ document.addEventListener('click', e => {
   if (addMenuOpen() && !t.closest('#addMenu')) closeAddMenu(false);
   const sc = t.closest('[data-section]'); if (sc) { setSection(sc.dataset.section); return; }
   const ss = t.closest('[data-sstar]'); if (ss) { const s = siteById(ss.dataset.sstar); if (s) { s.fav = !s.fav; persist(); render(); toast(s.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
-  const sg = t.closest('[data-sgo]'); if (sg) { const s = siteById(sg.dataset.sgo); if (s) { goSite(s); renderSide(); } return; }
+  const sg = t.closest('[data-sgo]'); if (sg) { const s = siteById(sg.dataset.sgo); if (s) goSite(s); return; }
   const sl = t.closest('[data-slink]'); if (sl) { const s = siteById(sl.dataset.slink); if (s) copySiteLink(s, sl); return; }
   const so2 = t.closest('[data-sopen]'); if (so2) { const s = siteById(so2.dataset.sopen); if (s) openSiteView(s); return; }
-  if (t.closest('#svOpen')) { if (currentSite) { goSite(currentSite); render(); } return; }
+  if (t.closest('#svOpen')) { if (currentSite) goSite(currentSite); return; }
   if (t.closest('#svLink')) { if (currentSite) copySiteLink(currentSite); return; }
   if (t.closest('#svEdit')) { if (currentSite) openSiteEdit(currentSite); return; }
   const rs = t.closest('[data-rstar]'); if (rs) { const r = repoById(rs.dataset.rstar); if (r) { r.fav = !r.fav; persist(); render(); toast(r.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
-  const rg = t.closest('[data-rgo]'); if (rg) { const r = repoById(rg.dataset.rgo); if (r) { goRepo(r); renderSide(); } return; }
+  const rg = t.closest('[data-rgo]'); if (rg) { const r = repoById(rg.dataset.rgo); if (r) goRepo(r); return; }
   const rl = t.closest('[data-rlink]'); if (rl) { const r = repoById(rl.dataset.rlink); if (r) copyRepoLink(r, rl); return; }
   const rc = t.closest('[data-rclone]'); if (rc) { const r = repoById(rc.dataset.rclone); if (r) copyRepoClone(r, rc); return; }
   const ro = t.closest('[data-ropen]'); if (ro) { const r = repoById(ro.dataset.ropen); if (r) openGitView(r); return; }
-  if (t.closest('#gvOpen')) { if (currentRepo) { goRepo(currentRepo); render(); } return; }
+  if (t.closest('#gvOpen')) { if (currentRepo) goRepo(currentRepo); return; }
   if (t.closest('#gvLink')) { if (currentRepo) copyRepoLink(currentRepo); return; }
   if (t.closest('#gvClone')) { if (currentRepo) copyRepoClone(currentRepo); return; }
   if (t.closest('#gvEdit')) { if (currentRepo) openGitEdit(currentRepo); return; }
@@ -1259,10 +1556,10 @@ document.addEventListener('click', e => {
   const j = t.closest('[data-jar]'); if (j) { $('#q').value = ''; view = { type: 'jar', id: j.dataset.jar }; render(); return; }
   if (t.closest('#newJar')) { openJar(null); return; }
   const s = t.closest('[data-star]'); if (s) { const p = promptById(s.dataset.star); if (p) { p.fav = !p.fav; persist(); render(); toast(p.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
-  const c = t.closest('[data-copy]'); if (c) { const p = promptById(c.dataset.copy); if (p) copyText(p.text, null, c).then(ok => { if (ok) { markUsed(p); renderSide(); } }); return; }
+  const c = t.closest('[data-copy]'); if (c) { const p = promptById(c.dataset.copy); if (p) copyText(p.text, null, c).then(ok => { if (ok) { markUsed(p); afterUse(); } }); return; }
   const o = t.closest('[data-open],[data-fill]'); if (o) { const p = promptById(o.dataset.open || o.dataset.fill); if (p) openView(p); return; }
   if (t.closest('[data-keep]')) { keepEditing(); return; }
-  if (t.closest('[data-discard]')) { closeOverlays(); return; }
+  if (t.closest('[data-discard]')) { const then = afterDiscard; closeOverlays(); if (then) then(); return; }
   if (t.closest('.x[data-close]') || (t.classList.contains('overlay') && downOn === t)) { tryClose(); return; }
   if (t.closest('[data-close]')) { closeOverlays(); return; }
   if (t.closest('#emptyAdd')) { addHere(); return; }
@@ -1274,12 +1571,12 @@ document.addEventListener('click', e => {
   if (t.closest('#vStar,#gvStar,#svStar')) { const x = panelItem(); if (x) { x.fav = !x.fav; persist(); render(); toast(x.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
   if (t.closest('#dataBtn')) { if (dataMenuOpen()) closeDataMenu(true); else openDataMenu(); return; }
   if (dataMenuOpen() && !t.closest('#dataMenu')) closeDataMenu(false);
-  if (t.closest('#folderBtn')) { closeDataMenu(false); api.showDataFolder(); return; }
+  if (t.closest('#folderBtn')) { closeDataMenu(false); openFolder(); return; }
   if (t.closest('#aboutBtn')) { api.showAbout(); return; }
   if (t.closest('#vCopy')) {
-    const missing = blanksOf(current.text).filter(k => !blankValues()[k]).length;
+    const vals = blankValues(), missing = blanksOf(current.text).filter(k => !vals[k]).length;
     const p = current;
-    copyText(fillBlanks(p.text, blankValues()), missing ? `Copied with ${missing} blank${missing > 1 ? 's' : ''} unchanged` : null).then(ok => { if (ok) { markUsed(p); render(); } });
+    copyText(fillBlanks(p.text, vals), missing ? `Copied with ${missing} blank${missing > 1 ? 's' : ''} unchanged` : null).then(ok => { if (ok) { markUsed(p); render(); } });
     return;
   }
   if (t.closest('#vEdit')) { if (current) openEdit(current); return; }
@@ -1287,8 +1584,9 @@ document.addEventListener('click', e => {
   if (t.closest('#restoreBtn')) { closeDataMenu(false); restore(); return; }
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
   if (t.closest('[data-dlg-answer]')) { const c = t.closest('[data-dlg-answer]').dataset.dlgAnswer; answerDlg(c); closeOverlays(); return; }
-  if (t.closest('[data-dlg-folder]')) { api.showDataFolder(); return; }
-  if (t.closest('[data-dlg-github]')) { api.openAppPage(); return; }
+  if (t.closest('[data-dlg-auto]')) { const b = t.closest('[data-dlg-auto]'); api.setAutoUpdate(b.checked).then(on => { b.checked = on; aboutAuto = on; const el = $('#dlgOverlay.open .about-upd-text'); if (el && dlg && dlg.kind === 'about' && (!dlg.update || dlg.update.state === 'idle')) el.textContent = updateLine(dlg.update, on); }, () => {}); return; }
+  if (t.closest('[data-dlg-folder]')) { openFolder(); return; }
+  if (t.closest('[data-dlg-github]')) { api.openAppPage().then(ok => { if (!ok) toast(NO_BROWSER, true); }, () => toast(NO_BROWSER, true)); return; }
   if (t.closest('[data-dlg-tour]')) { closeOverlays(); startTour(); return; }
   if (t.closest('[data-dlg-lic]')) { const b = t.closest('[data-dlg-lic]'), l = $('#aboutLic'); l.hidden = !l.hidden; b.setAttribute('aria-expanded', String(!l.hidden)); if (!l.hidden) l.scrollIntoView({ block: 'nearest' }); return; }
 });
@@ -1297,14 +1595,18 @@ let preDownFocus = null;
 document.addEventListener('mousedown', e => { downOn = e.target; preDownFocus = document.activeElement; }, true);
 document.addEventListener('input', e => {
   const t = e.target;
+  lastTyped = Date.now();
   if (t.id === 'q') renderMain();
   if (t.dataset && t.dataset.blank !== undefined) updatePreview();
   if (t.id === 'eName') { $('#fName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
   if (t.id === 'eText') { $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); if (t.value.length >= t.maxLength) toast('That’s as long as a prompt can be (' + t.maxLength.toLocaleString('en') + ' characters). Anything after that was left out.', true); }
   if (t.id === 'jName') { $('#fJarName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
-  if (t.id === 'gUrl') { $('#fgUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); clearTimeout(gTimer); gTimer = setTimeout(lookup, 400); }
+  if (t.id === 'gDesc' || t.id === 'sDesc') { if (t.value) emptied.delete(t.id); else emptied.add(t.id); }
+  /* a question about the details of the previous link is over */
+  if (t.id === 'gUrl' || t.id === 'sUrl') { emptied.clear(); setGMove(null); setSMove(null); sAgainInfo = null; $('#sAgainZone').hidden = true; }
+  if (t.id === 'gUrl') { $('#fgUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); gToken++; submitting = null; clearTimeout(gTimer); gTimer = setTimeout(lookup, 400); } /* the token: an answer for the old link comes too late now */
   if (t.id === 'gTitle') { $('#fgTitle').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
-  if (t.id === 'sUrl') { $('#fsUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); clearTimeout(sTimer); sTimer = setTimeout(() => siteLookup(false), 500); }
+  if (t.id === 'sUrl') { $('#fsUrl').classList.remove('invalid'); t.removeAttribute('aria-invalid'); sToken++; submitting = null; clearTimeout(sTimer); sTimer = setTimeout(() => siteLookup(false), 500); }
   if (t.id === 'sTitle') { $('#fsTitle').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
 });
 document.addEventListener('keydown', e => {
@@ -1488,14 +1790,19 @@ async function openCardMenu(card, jr) {
 }
 
 /* ---------- start ---------- */
+/* the library couldn't be read: show an empty stand-in that can't be changed or saved */
+function standIn() {
+  readOnly = true; $('#noticeOk').hidden = true;
+  lib = { app: 'promptjar', version: 1, jars: [{ id: 'none', name: 'Your prompts', color: 'peach', icon: 'star' }], prompts: [], repoJars: [{ id: 'none-g', name: 'Your gits', color: 'sky', icon: 'code' }], repos: [], siteJars: [{ id: 'none-s', name: 'Your websites', color: 'pink', icon: 'heart' }], sites: [] };
+}
 (async function start() {
   try {
     const r = await api.load();
-    if (r.library) lib = r.library;
-    else { readOnly = true; lib = { app: 'promptjar', version: 1, jars: [{ id: 'none', name: 'Your prompts', color: 'peach', icon: 'star' }], prompts: [], repoJars: [{ id: 'none-g', name: 'Your gits', color: 'sky', icon: 'code' }], repos: [], siteJars: [{ id: 'none-s', name: 'Your websites', color: 'pink', icon: 'heart' }], sites: [] }; $('#noticeOk').hidden = true; }
-    if (r.notice) { $('#noticeText').textContent = r.notice; $('#notice').hidden = false; }
+    if (r && r.library) lib = r.library; else standIn();
+    if (r && r.notice) { $('#noticeText').textContent = r.notice; $('#notice').hidden = false; }
   } catch (e) {
-    $('#noticeText').textContent = 'PromptJar couldn’t load your prompts (' + e + ').'; $('#notice').hidden = false;
+    standIn(); /* never an empty library that could be saved over the real one */
+    $('#noticeText').textContent = 'PromptJar couldn’t load your prompts (' + e + '). Close PromptJar and open it again.'; $('#notice').hidden = false;
   }
   render();
   document.body.classList.remove('loading');

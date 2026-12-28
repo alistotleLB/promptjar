@@ -66,6 +66,15 @@ test('before updating: anything that goes wrong gives null (the release notes ar
   assert.equal(await fetchNews(async () => { asked = true; }, '0.4.0', '../../other/main'), null);
   assert.equal(asked, false);
 });
+test('before updating: a CHANGELOG over 1 MB is not read on', async () => {
+  const big = MD + 'x'.repeat(2 * 1024 * 1024);
+  assert.equal(await fetchNews(answers(big), '0.4.0', '0.6.1'), null);
+  let pulled = 0, cancelled = false;
+  const endless = new ReadableStream({ pull: c => { pulled++; c.enqueue(pulled === 1 ? new TextEncoder().encode(MD) : new Uint8Array(65536).fill(32)); if (pulled > 200) c.close(); }, cancel: () => { cancelled = true; } });
+  assert.equal(await fetchNews(async () => new Response(endless), '0.4.0', '0.6.1'), null);
+  assert.ok(cancelled && pulled < 40);
+  assert.deepEqual(versions(await fetchNews(async () => new Response('\ufeff' + MD), '0.4.0', '0.6.1')), ['0.6.0', '0.5.0']);
+});
 test('release notes as the fallback: the newest version only', () => {
   assert.deepEqual(newsFromLines(['Faster search', 'General performance and stability improvements.'], '0.6.1'), { version: '0.6.1', since: '', changes: [{ version: '0.6.1', items: ['Faster search'] }], general: true });
   assert.ok(isEmpty(newsFromLines([], '0.6.1')));

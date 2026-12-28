@@ -19,19 +19,24 @@
     if (u.username || u.password) return null;
     if (/^#?:~:/.test(u.hash) || u.hash === '#') u.hash = '';
     else if (u.hash.includes(':~:')) u.hash = u.hash.slice(0, u.hash.indexOf(':~:'));
-    for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+    /* tracking bits are cut out of the query as written, so what stays is not encoded again */
+    const parts = u.search.slice(1).split('&');
+    const kept = parts.filter(p => !TRACKING.test(new URLSearchParams('&' + p).keys().next().value || ''));
+    if (kept.length < parts.length) u.search = kept.join('&') ? '?' + kept.join('&') : '';
     let out = u.toString();
-    if (out.endsWith('?')) out = out.slice(0, -1);
+    /* a lone "?" with nothing after it goes; "??" and more are a query of their own and stay */
+    if (!u.search && !out.includes('#') && out.endsWith('?')) out = out.slice(0, -1);
     return out.length > MAX ? null : out;
   }
 
-  /* same key = same site: ignores www., case of the host, a trailing slash, http vs https and the order of the query.
+  /* same key = same site: ignores www., case of the host, a trailing slash, http vs https and the order of
+   * differently-named query parameters (the order of repeated ones counts).
    * A #part that is a page of a web app (#/… or #!…) counts; a jump to a spot on the page (#top) doesn't. */
   function siteKey(url) {
     const n = normalizeSiteUrl(url);
     if (!n) return '';
     const u = new URL(n);
-    const q = new URLSearchParams([...u.searchParams.entries()].sort((a, b) => a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1)).toString(); /* encoded, so a=1&b=2 and a=1%26b%3D2 stay apart */
+    const q = new URLSearchParams([...u.searchParams.entries()].sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).toString(); /* by name only; encoded, so a=1&b=2 and a=1%26b%3D2 stay apart */
     const route = /^#[/!]/.test(u.hash) ? u.hash : '';
     return u.hostname.replace(/^www\./, '') + (u.port ? ':' + u.port : '') + u.pathname.replace(/\/+$/, '') + (q ? '?' + q : '') + route;
   }

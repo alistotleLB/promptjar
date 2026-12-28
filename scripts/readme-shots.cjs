@@ -1,17 +1,18 @@
 /* Showcase screenshots for README.md -> docs/img/NN-name.png. Its windows open behind all others.
  * Fills a sample library the way a person would: the app's own lookups fetch real public GitHub repos and websites
- * (needs internet, about 20 GitHub lookups). Run: npm run readme-shots [-- --only NN] */
+ * (needs internet, about 20 GitHub lookups). Run: npm run readme-shots [-- --only NN]
+ * The real clipboard is never read, so no copied link can end up in a picture (test/launch.cjs). */
 const { _electron: electron } = require('playwright-core');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
 const store = require('../electron/store.cjs');
+const { scratch, track, end, fakeClipboard } = require('../test/launch.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'docs', 'img');
 const onlyAt = process.argv.indexOf('--only');
 const only = onlyAt >= 0 ? process.argv[onlyAt + 1] : null;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'promptjar-shots-'));
+const tmp = scratch('shots');
 const DATA = path.join(tmp, 'data');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -39,15 +40,16 @@ const SITES = [
 async function launch(size = [1280, 800]) {
   const app = await electron.launch({ executablePath: require('electron'), args: [ROOT, '--user-data-dir=' + path.join(tmp, 'profile')], cwd: ROOT,
     env: { PROMPTJAR_TEST_BEHIND: '1', ...process.env, PROMPTJAR_TEST_NO_TOUR: '1', PROMPTJAR_DATA_DIR: DATA, PROMPTJAR_BOOKMARKS_DIR: path.join(tmp, 'none') } });
+  track(app);
   const page = await app.firstWindow();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.waitForFunction(() => window.__pj && !document.body.classList.contains('loading'), null, { timeout: 30000 });
+  await fakeClipboard(app, page);
   await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s[0], s[1]), size);
   await page.emulateMedia({ colorScheme: 'light' });
   return { app, page, errors };
 }
-const kill = a => { try { require('child_process').execFileSync('taskkill', ['/PID', String(a.app.process().pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) { /* gone */ } };
 
 /* 1. the sample library, looked up by the app itself */
 async function buildLibrary() {
@@ -69,7 +71,7 @@ async function buildLibrary() {
     const first = !lib.sites.some(x => x.jarId === jarId); /* the first site kept in each jar is a favourite */
     lib.sites.push({ id: 's' + (++k), url: r.url, title: r.info.title, description: r.info.description, icon: r.info.icon, image: r.info.image, jarId, fav: first, note: '', lastUsed: first ? now - k * 6e5 : 0, created: now - k * 36e5 });
   }
-  kill(a);
+  end(a.app);
   fs.writeFileSync(path.join(DATA, 'library.json'), JSON.stringify(lib, null, 2));
   console.log('library: ' + lib.prompts.length + ' prompts, ' + lib.repos.length + ' gits, ' + lib.sites.length + ' websites');
 }
@@ -92,12 +94,13 @@ const SHOTS = [
 ];
 
 (async () => {
+  const picked = SHOTS.filter(([id]) => onlyAt < 0 || only === id);
+  if (!picked.length) { console.error((only ? 'No screenshot has the number ' + only + '.' : '--only needs a screenshot number, such as --only 04.') + ' Nothing was run.'); process.exit(1); }
   fs.mkdirSync(OUT, { recursive: true });
   fs.mkdirSync(DATA, { recursive: true });
   await buildLibrary();
   let bad = 0;
-  for (const [id, name, setup] of SHOTS) {
-    if (only && only !== id) continue;
+  for (const [id, name, setup] of picked) {
     const a = await launch();
     try {
       await setup(a.page);
@@ -106,8 +109,8 @@ const SHOTS = [
       console.log((a.errors.length ? 'ERRORS ' : 'ok     ') + id + '-' + name + (a.errors.length ? ': ' + a.errors.join(' | ') : ''));
       if (a.errors.length) bad++;
     } catch (e) { bad++; console.log('FAIL   ' + id + '-' + name + ': ' + String(e.message).split('\n')[0]); }
-    kill(a);
+    end(a.app);
   }
-  console.log('saved to ' + OUT);
+  console.log(picked.length + ' screenshots taken, ' + (picked.length - bad) + ' fine; saved to ' + OUT);
   process.exit(bad ? 1 : 0);
 })();

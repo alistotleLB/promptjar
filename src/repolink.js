@@ -12,7 +12,7 @@
 
   function parseRepoUrl(text) {
     let s = String(text == null ? '' : text).trim();
-    if (!s || s.length > 500) return null;
+    if (!s || s.length > 2000) return null;
     let m = /^git@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(s);
     if (!m) {
       s = s.replace(/^(?:https?:\/\/)?(?:www\.)?/i, '');

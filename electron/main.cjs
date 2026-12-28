@@ -27,6 +27,11 @@ const MAX_BACKUP = 500 * 1024 * 1024; /* the biggest backup PromptJar writes, an
 /* pjimg://img/<name> shows a saved website picture to the page (read-only, valid names only) */
 protocol.registerSchemesAsPrivileged([{ scheme: 'pjimg', privileges: { standard: true, secure: true } }]);
 
+/* every request must come from PromptJar's own page (its main frame), never from anything else that might get to run */
+const fromPage = e => !!win && !win.isDestroyed() && e.sender === win.webContents && (!e.senderFrame || !e.senderFrame.parent);
+const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => { if (!fromPage(e)) throw new Error('Not allowed.'); return fn(e, ...a); });
+const listen = (ch, fn) => ipcMain.on(ch, (e, ...a) => { if (fromPage(e)) fn(e, ...a); else if (ch.endsWith('-sync')) e.returnValue = null; });
+
 let win = null;
 let closeAllowed = false;
 let closeTimer = null;
@@ -36,45 +41,50 @@ let shutdownAt = 0; /* when Windows last said it is shutting down: no time to in
 const settingsFile = () => path.join(app.getPath('userData'), 'promptjar-settings.json');
 let settings = { autoUpdate: true, theme: 'system' };
 let hadSettings = false; /* false on a fresh install: no What's new then */
-function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; if (s && typeof s.updatedFrom === 'string') settings.updatedFrom = s.updatedFrom; if (s && s.tourSeen === true) settings.tourSeen = true; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ if (hadSettings) settings.lastVersion = 'unknown'; } }
-function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); } catch (e) { console.error('PromptJar: settings', e); } }
+function loadSettings() { try { const s = JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); hadSettings = true; settings.autoUpdate = !(s && s.autoUpdate === false); settings.theme = theme.normalizeTheme(s && s.theme); if (s && s.bounds) settings.bounds = s.bounds; if (s && typeof s.lastVersion === 'string') settings.lastVersion = s.lastVersion; if (s && typeof s.updatedFrom === 'string') settings.updatedFrom = s.updatedFrom; if (s && s.tourSeen === true) settings.tourSeen = true; if (s && s.newsDue === true) settings.newsDue = true; if (s && typeof s.installing === 'string') settings.installing = s.installing; } catch (e) { hadSettings = fs.existsSync(settingsFile()); /* first run, or a damaged file */ if (hadSettings) settings.lastVersion = 'unknown'; } }
+function saveSettings() { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); const tmp = settingsFile() + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(settings)); fs.renameSync(tmp, settingsFile()); return true; } catch (e) { console.error('PromptJar: settings', e); return false; } }
+/* a setting the user just picked: say so if it can't be kept */
+function saveChoice() { if (!saveSettings()) send('pj:problem', 'PromptJar couldn’t save that setting, so it’s forgotten when you close PromptJar.'); }
 
 function plainError(e) {
   const c = e && e.code;
   if (c === 'ENOSPC') return 'The disk is full.';
   if (c === 'EACCES' || c === 'EPERM' || c === 'EROFS') return 'PromptJar isn’t allowed to write to that folder.';
   if (c === 'ENOENT') return 'That folder or file is gone.';
+  if (e instanceof RangeError) return 'Your library is too big for one file.';
   return (e && e.message) || 'Unknown error.';
 }
 const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
 
 /* ---------- PromptJar's own dialogs (About, updates, What's new): always drawn by the page in the app's style ----------
  * spec: { kind, eyebrow, title, detail, notes[], buttons[{ id, label, style }], ... }. Resolves to the chosen button id,
- * or null if the dialog was closed or replaced by a newer one. Never a Windows message box (no alert sound, no plain look):
+ * null if the dialog was closed, or undefined if a newer one took its place. Never a Windows message box (no alert sound, no plain look):
  * a dialog asked before the page is ready waits and is shown as soon as it is. */
 let pageReady = false, dlgSeq = 0, dlgQueued = null;
 const dlgWait = new Map(); /* id -> { res, ids: the button ids offered } */
 function dropDialogs() {
-  for (const [k, w] of dlgWait) { dlgWait.delete(k); w.res(null); }
-  if (dlgQueued) { const q = dlgQueued; dlgQueued = null; q.res(null); }
+  for (const [k, w] of dlgWait) { dlgWait.delete(k); w.res(undefined); }
+  if (dlgQueued) { const q = dlgQueued; dlgQueued = null; q.res(undefined); }
 }
 function sendDialog(spec, res) {
   const id = ++dlgSeq;
-  dlgWait.set(id, { res, ids: (spec.buttons || []).map(b => b.id) });
-  send('pj:dialog', { id, ...spec });
+  const { onShown, ...plain } = spec;
+  dlgWait.set(id, { res, onShown, ids: (spec.buttons || []).map(b => b.id) });
+  send('pj:dialog', { id, ...plain });
 }
 function pageDialog(spec) {
   dropDialogs(); /* a newer dialog replaces an unanswered one */
   return new Promise(res => { if (win && !win.isDestroyed() && pageReady) sendDialog(spec, res); else dlgQueued = { spec, res }; });
 }
 function flushQueuedDialog() { if (dlgQueued && pageReady) { const q = dlgQueued; dlgQueued = null; sendDialog(q.spec, q.res); } }
-ipcMain.on('pj:dialog-answer', (e, id, choice) => {
-  if (!win || e.sender !== win.webContents) return;
+listen('pj:dialog-answer', (e, id, choice) => {
   if (!Number.isSafeInteger(id)) return;
   const w = dlgWait.get(id); if (!w) return;
   if (choice !== null && !w.ids.includes(choice)) return;
   dlgWait.delete(id); w.res(choice);
 });
+/* the page really put this dialog on screen (it can wait behind a form first) */
+listen('pj:dialog-shown', (e, id) => { const w = dlgWait.get(id); if (w && w.onShown) { const f = w.onShown; w.onShown = null; f(); } });
 function showAbout() {
   const st = updater.getStatus();
   const buttons = [{ id: 'news', label: 'What’s new', style: 'ghost' },
@@ -86,7 +96,7 @@ function showAbout() {
 /* What's new since the version the user came from, from CHANGELOG.md (shipped inside the app, works offline) */
 function showWhatsNew(afterUpdate, fromAbout) {
   const v = app.getVersion(), news = changelog.readNews(settings.updatedFrom, v);
-  return pageDialog({ kind: 'updated', eyebrow: afterUpdate ? 'Updated' : 'What’s new', title: afterUpdate ? 'Welcome to PromptJar ' + v : 'PromptJar ' + v,
+  return pageDialog({ onShown: () => { if (settings.newsDue) { delete settings.newsDue; saveSettings(); } }, kind: 'updated', eyebrow: afterUpdate ? 'Updated' : 'What’s new', title: afterUpdate ? 'Welcome to PromptJar ' + v : 'PromptJar ' + v,
     detail: afterUpdate && !news.since ? 'Here’s what’s new in this version.' : '', news,
     buttons: afterUpdate ? [{ id: 'ok', label: 'Let’s go', style: 'orange' }] : [...(fromAbout ? [{ id: 'back', label: 'Back', style: 'ghost' }] : []), { id: 'ok', label: 'Done', style: 'ink' }] });
 }
@@ -95,18 +105,18 @@ function showWhatsNew(afterUpdate, fromAbout) {
 let whatsNewDue = false;
 function noteVersion() {
   const v = app.getVersion(), last = settings.lastVersion;
-  whatsNewDue = hadSettings && (!last || changelog.compare(v, last) > 0);
+  const updated = hadSettings && (!last || changelog.compare(v, last) > 0);
+  whatsNewDue = updated || settings.newsDue === true; /* also when it was due last time but never got on screen */
   tourDue = !hadSettings;
   if (last === v) return;
   /* kept until the next update, so About and Help open the same list again */
-  if (whatsNewDue) settings.updatedFrom = last || '0.3.0'; else delete settings.updatedFrom;
+  if (updated) { settings.updatedFrom = last || '0.3.0'; settings.newsDue = true; } else { delete settings.updatedFrom; delete settings.newsDue; whatsNewDue = false; }
   settings.lastVersion = v; saveSettings();
 }
 /* the first-run tour: once on a fresh install (no settings file yet), never after an update. Help > Take the tour and
  * About replay it. PROMPTJAR_TEST_NO_TOUR=1 keeps it out of test runs that aren't about it (source runs only). */
 let tourDue = false;
-ipcMain.handle('pj:tour-due', e => {
-  if (!win || e.sender !== win.webContents) return false;
+handle('pj:tour-due', e => {
   const due = tourDue && !settings.tourSeen && devEnv('PROMPTJAR_TEST_NO_TOUR') !== '1';
   tourDue = false;
   if (due) { settings.tourSeen = true; saveSettings(); } /* shown once, even if PromptJar is closed half way */
@@ -129,25 +139,55 @@ function paintWindow() {
 function setTheme(t) {
   settings.theme = theme.normalizeTheme(t);
   nativeTheme.themeSource = settings.theme;
-  saveSettings();
+  saveChoice();
   buildMenu(); /* the View > Theme tick follows */
   paintWindow();
   send('pj:theme-changed', settings.theme);
 }
 /* Windows switched light/dark while on Match Windows: keep the window's own background in step */
 nativeTheme.on('updated', paintWindow);
-ipcMain.handle('pj:get-theme', () => settings.theme);
-ipcMain.handle('pj:set-theme', (e, t) => { if (!win || e.sender !== win.webContents) return settings.theme; setTheme(t); return settings.theme; });
+handle('pj:get-theme', () => settings.theme);
+handle('pj:set-theme', (e, t) => { setTheme(t); return settings.theme; });
+
+function setAutoUpdate(on) { settings.autoUpdate = on === true; saveChoice(); buildMenu(); return settings.autoUpdate; }
+handle('pj:set-auto-update', (e, on) => setAutoUpdate(on));
 
 const today = () => new Date().toISOString().slice(0, 10);
 
 /* ---------- IPC (the page is not trusted: check every input) ---------- */
 /* if the file couldn't be read, nothing may be written over it this session */
 let loadFailed = false;
-ipcMain.handle('pj:load', async () => {
+/* the pictures in use right now, for the start-up tidy: it asks again before each move, so a restore can't lose any */
+let usedPictures = new Set();
+const picturesOf = lib => { const n = new Set(); for (const s of lib.sites || []) { if (s.icon) n.add(s.icon); if (s.image) n.add(s.image); } return n; };
+/* two versions wait for a choice: what is on screen is held here, on this computer only (not in the PromptJar folder,
+ * which may be synced), until the choice is made. If PromptJar or Windows stops first, the next start finds it. Each start
+ * has a name of its own: one that couldn't be put away yet is never written over or removed. */
+const HELD = /^unsaved-version-\d+\.json$/;
+const heldName = 'unsaved-version-' + Date.now() + '.json';
+const heldFile = () => path.join(app.getPath('userData'), heldName);
+const dropHeld = () => fs.promises.unlink(heldFile()).catch(e => { if (e.code !== 'ENOENT') console.error('PromptJar: held version', e); });
+/* put held versions in the PromptJar folder as copies. -> what to tell the user, or '' */
+async function claimHeld() {
+  const dir = app.getPath('userData'), kept = [];
+  let left = 0;
+  for (const n of (await fs.promises.readdir(dir).catch(() => [])).filter(x => HELD.test(x))) {
+    try {
+      kept.push(await store.keepLibrary(DATA_FILE, JSON.parse(await fs.promises.readFile(path.join(dir, n), 'utf8')), 'this-version'));
+      await fs.promises.unlink(path.join(dir, n));
+    } catch (e) { console.error('PromptJar: held version', e); left++; } /* it stays for the next start */
+  }
+  if (!kept.length && !left) return '';
+  return 'Your library was changed somewhere else, and PromptJar stopped before you chose which version to keep. It opened the other version. ' +
+    (kept.length ? 'The one you had on screen is kept as ' + kept.join(' and ') + ' in the PromptJar folder.' : 'The one you had on screen is safe, but couldn’t be put in the PromptJar folder yet. PromptJar tries again the next time it starts.');
+}
+handle('pj:load', async () => {
   try {
     const r = await store.loadLibrary(DATA_FILE); loadFailed = false;
-    if (!r.notice) tidyImages(r.library); /* never set pictures aside for a library that was rescued or repaired */
+    usedPictures = picturesOf(r.library);
+    const mine = await claimHeld();
+    if (mine) r.notice = (r.notice ? r.notice + ' ' : '') + mine;
+    if (!r.notice) tidyImages(); /* never set pictures aside for a library that was rescued or repaired */
     return { ...r, path: DATA_FILE };
   }
   catch (e) {
@@ -157,19 +197,51 @@ ipcMain.handle('pj:load', async () => {
   }
 });
 
-ipcMain.handle('pj:save', async (e, library) => {
+/* opts.force: the user chose to keep what is on screen over a version that came from somewhere else (kept as a copy) */
+handle('pj:save', async (e, library, opts) => {
   if (loadFailed) return { ok: false, error: 'your prompts file couldn’t be opened, so PromptJar won’t write over it.' };
-  try { await store.saveLibrary(DATA_FILE, library); return { ok: true }; }
-  catch (err) { console.error('PromptJar: save failed', err); return { ok: false, error: plainError(err) }; }
+  try {
+    const r = await store.saveLibrary(DATA_FILE, library, { force: !!(opts && opts.force === true), holdTo: heldFile(), onScreen: opts && opts.onScreen });
+    usedPictures = picturesOf(store.normalizeLibrary(library));
+    await dropHeld(); /* the choice is made */
+    return { ok: true, ...r };
+  } catch (err) {
+    if (err && err.code === 'CHANGED') {
+      const st = await fs.promises.stat(DATA_FILE).catch(() => null); /* when the other version was saved: helps to choose */
+      return { ok: false, conflict: true, held: err.held, when: st ? st.mtimeMs : 0, error: 'your library was changed somewhere else' };
+    }
+    console.error('PromptJar: save failed', err); return { ok: false, error: plainError(err) }; }
 });
 
-ipcMain.handle('pj:keep-copy', async () => {
+/* the library file was changed somewhere else and the user wants that version: keep the one on screen as a copy, then open it */
+handle('pj:take-other', async (e, library) => {
+  if (loadFailed) return { ok: false, error: 'your prompts file couldn’t be opened.' };
+  try {
+    await store.idle();
+    const name = await store.keepLibrary(DATA_FILE, library, 'this-version');
+    const r = await store.loadLibrary(DATA_FILE);
+    usedPictures = picturesOf(r.library);
+    await dropHeld();
+    return { ok: true, name, library: r.library, notice: r.notice };
+  } catch (err) { console.error('PromptJar: other version', err); return { ok: false, error: plainError(err) }; }
+});
+
+handle('pj:keep-copy', async () => {
   if (loadFailed) return { ok: false, error: 'your prompts file couldn’t be opened.' };
   try { await store.idle(); return { ok: true, name: await store.keepCopy(DATA_FILE, 'before-restore') }; }
   catch (err) { console.error('PromptJar: keep copy failed', err); return { ok: false, error: plainError(err) }; }
 });
 
-ipcMain.handle('pj:export', async (e, library) => {
+/* the same file under another name (a folder shortcut, a mapped drive, other capitals)? */
+async function sameFile(a, b) {
+  const real = async p => { try { return await fs.promises.realpath(p); } catch (e) { try { return path.join(await fs.promises.realpath(path.dirname(p)), path.basename(p)); } catch (e2) { return path.resolve(p); } } };
+  if ((await real(a)).toLowerCase() === (await real(b)).toLowerCase()) return true;
+  const [x, y] = await Promise.all([a, b].map(p => fs.promises.stat(p, { bigint: true }).catch(() => null)));
+  return !!(x && y && x.ino && x.ino === y.ino && x.dev === y.dev);
+}
+let exporting = Promise.resolve(); /* quitting waits for a backup that is still being written */
+handle('pj:export', (e, library) => { const run = exportBackup(library); exporting = run.then(() => {}, () => {}); return run; });
+async function exportBackup(library) {
   /* the page has only an empty stand-in then: a backup of it would look fine and hold nothing */
   if (loadFailed) return { ok: false, error: 'Your prompts file couldn’t be opened, so there is nothing to back up yet.' };
   try {
@@ -177,21 +249,20 @@ ipcMain.handle('pj:export', async (e, library) => {
     if (!clean) return { ok: false, error: 'Nothing to back up.' };
     const r = await dialog.showSaveDialog(win, { title: 'Back up your prompts', defaultPath: path.join(app.getPath('documents'), 'PromptJar backup ' + today() + '.json'), filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
-    if (path.resolve(r.filePath).toLowerCase() === path.resolve(DATA_FILE).toLowerCase()) return { ok: false, error: 'That is the file PromptJar works in. Pick another name or folder for the backup.' };
+    if (await sameFile(r.filePath, DATA_FILE)) return { ok: false, error: 'That is the file PromptJar works in. Pick another name or folder for the backup.' };
     /* a backup is complete: it carries the website pictures too (library.json itself never does) */
-    const names = new Set();
-    for (const s of clean.sites) { if (s.icon) names.add(s.icon); if (s.image) names.add(s.image); }
-    const { images, missing } = await siteimages.exportImages(IMAGES_DIR, [...names]);
-    let json = JSON.stringify({ ...clean, siteImages: images }, null, 2), noPictures = false;
-    /* a backup PromptJar couldn't restore is no backup: if the pictures make it too big, leave them out */
-    if (Buffer.byteLength(json) > MAX_BACKUP) { json = JSON.stringify(clean, null, 2); noPictures = true; }
-    if (Buffer.byteLength(json) > MAX_BACKUP) return { ok: false, error: 'Your library is too big for one backup file.' };
+    let json = JSON.stringify(clean, null, 2), noPictures = false;
+    const size = Buffer.byteLength(json), names = [...picturesOf(clean)];
+    if (size > MAX_BACKUP) return { ok: false, error: 'Your library is too big for one backup file.' };
+    /* a backup PromptJar couldn't restore is no backup: if the pictures would make it too big, leave them out (counted before they are read) */
+    const { images, missing, tooBig } = await siteimages.exportImages(IMAGES_DIR, names, MAX_BACKUP - size - names.length * 60 - 100);
+    if (tooBig) noPictures = true; else json = JSON.stringify({ ...clean, siteImages: images }, null, 2);
     await store.writeAtomic(r.filePath, json);
     return { ok: true, name: path.basename(r.filePath), missing: noPictures ? 0 : missing, noPictures };
   } catch (err) { console.error('PromptJar: export failed', err); return { ok: false, error: plainError(err) }; }
-});
+}
 
-ipcMain.handle('pj:import', async () => {
+handle('pj:import', async () => {
   try {
     const r = await dialog.showOpenDialog(win, { title: 'Restore from a backup', defaultPath: app.getPath('documents'), properties: ['openFile'], filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
@@ -201,83 +272,94 @@ ipcMain.handle('pj:import', async () => {
     try { raw = JSON.parse(await fs.promises.readFile(r.filePaths[0], 'utf8')); lib = store.normalizeLibrary(raw); } catch (err) { /* not JSON */ }
     if (!lib) return { ok: false, error: 'That file isn’t a PromptJar backup. Your prompts weren’t changed.' };
     /* the pictures wait here until the page says the restore really happens */
-    pendingImages = { token: Math.random().toString(36).slice(2), map: raw && raw.siteImages && typeof raw.siteImages === 'object' ? raw.siteImages : {} };
-    return { ok: true, library: lib, name: path.basename(r.filePaths[0]), imagesToken: pendingImages.token };
+    pendingImages = { token: Math.random().toString(36).slice(2), map: raw && raw.siteImages && typeof raw.siteImages === 'object' ? raw.siteImages : {}, used: picturesOf(lib) };
+    return { ok: true, library: lib, damage: store.damageText(store.lostCount(raw, lib), store.cutCount(raw)), name: path.basename(r.filePaths[0]), imagesToken: pendingImages.token };
   } catch (err) { console.error('PromptJar: import failed', err); return { ok: false, error: plainError(err) }; }
 });
 
 let pendingImages = null;
-ipcMain.handle('pj:restore-images', async (e, token) => {
+handle('pj:restore-images', async (e, token) => {
   if (!pendingImages || pendingImages.token !== token) return { ok: false, count: 0, failed: 0 };
-  const map = pendingImages.map; pendingImages = null;
-  try { const r = await siteimages.importImages(IMAGES_DIR, map); return { ok: !r.failed, ...r }; }
+  const { map, used } = pendingImages; pendingImages = null;
+  for (const n of used) usedPictures.add(n); /* the tidy must leave these alone from now on */
+  try { const r = await siteimages.importImages(IMAGES_DIR, map, used); return { ok: !r.failed && !r.bad, ...r }; }
   catch (err) { console.error('PromptJar: restore pictures', err); return { ok: false, count: 0, failed: Object.keys(map).length }; }
 });
 /* the restore was cancelled: let go of the backup's pictures */
-ipcMain.on('pj:restore-cancel', () => { pendingImages = null; });
+listen('pj:restore-cancel', () => { pendingImages = null; });
+
+/* one lookup at a time for the form on screen: a newer one, or closing the form, stops the one before */
+let formLookup = null;
+function stopFormLookup() { if (formLookup) formLookup.abort(); formLookup = null; }
+function newFormLookup() { stopFormLookup(); formLookup = new AbortController(); return formLookup.signal; }
+listen('pj:cancel-lookup', stopFormLookup);
+/* open something outside PromptJar. -> did Windows accept it */
+const openOutside = url => shell.openExternal(url).then(() => true, e => { console.error('PromptJar: open', e && e.message); return false; });
 
 /* Gits: look up a pasted link (public repos only) and open a repo in the browser. Only github.com is ever opened. */
-ipcMain.handle('pj:repo-info', async (e, text) => {
+handle('pj:repo-info', async (e, text) => {
   const r = repolink.parseRepoUrl(typeof text === 'string' ? text : '');
   if (!r) return { ok: false, error: 'Paste a GitHub repo link, like https://github.com/owner/repo.' };
-  const res = await github.fetchRepo(r.owner, r.repo).catch(() => ({ ok: false, error: 'Couldn’t reach GitHub.' }));
+  const res = await github.fetchRepo(r.owner, r.repo, { signal: newFormLookup() }).catch(() => ({ ok: false, error: 'Couldn’t reach GitHub.' }));
   return { ...res, owner: r.owner, repo: r.repo };
 });
-ipcMain.on('pj:open-repo', (e, owner, repo) => { if (repolink.validName(owner, repo)) shell.openExternal(repolink.repoUrl(owner, repo)); });
+handle('pj:open-repo', (e, owner, repo) => (repolink.validName(owner, repo) ? openOutside(repolink.repoUrl(owner, repo)) : false));
 
 /* Websites: look up a pasted link (title, description, icon, preview picture), read a copied link, open a site */
-ipcMain.handle('pj:site-info', async (e, text) => {
+handle('pj:site-info', async (e, text, background) => {
   const url = sitelink.normalizeSiteUrl(typeof text === 'string' ? text : '');
   if (!url) return { ok: false, error: 'That doesn’t look like a web link yet.' };
+  const signal = background === true ? undefined : newFormLookup();
   try {
-    const r = await siteinfo.fetchSiteInfo(url);
+    const r = await siteinfo.fetchSiteInfo(url, { signal });
     if (!r.ok) return { ok: false, error: r.error, url };
     const i = r.info;
     /* pictures get 8 s in all, so Save never waits long on a slow picture server (a late file is tidied away later) */
+    const late = AbortSignal.timeout(8000), stop = { signal: signal ? AbortSignal.any([signal, late]) : late };
     const [icon, image] = await Promise.all([
-      siteinfo.withDeadline(siteimages.saveFirstIcon(IMAGES_DIR, i.iconUrls), 8000, ''),
-      siteinfo.withDeadline(siteimages.saveImage(IMAGES_DIR, i.imageUrl, 'image'), 8000, ''),
+      siteinfo.withDeadline(siteimages.saveFirstIcon(IMAGES_DIR, i.iconUrls, stop), 8000, ''),
+      siteinfo.withDeadline(siteimages.saveImage(IMAGES_DIR, i.imageUrl, 'image', stop), 8000, ''),
     ]);
     /* the saved link stays the one Ali gave (a redirect may be a login page) */
     return { ok: true, url, info: { title: i.title, description: i.description, icon, image, empty: !!i.empty } };
   } catch (err) { console.error('PromptJar: site lookup', err); return { ok: false, error: 'Couldn’t look that site up. You can type the title yourself.', url }; }
 });
-ipcMain.handle('pj:clipboard-link', async () => {
+handle('pj:clipboard-link', async () => {
   const t = String(await clipboard.readText() || '').trim(); /* Electron 45: readText may return a promise */
   if (!t || t.length > 2000 || /\s/.test(t) || !/^(https?:\/\/|www\.)/i.test(t)) return null;
   return sitelink.normalizeSiteUrl(t);
 });
-ipcMain.on('pj:open-site', (e, url) => { const u = sitelink.normalizeSiteUrl(url); if (u) shell.openExternal(u); });
+handle('pj:open-site', (e, url) => { const u = sitelink.normalizeSiteUrl(url); return u ? openOutside(u) : false; });
 
 /* Import bookmarks: list Chrome/Edge profiles, then one profile's folders (read-only) */
-ipcMain.handle('pj:bookmark-profiles', () => { try { return bookmarks.findProfiles().map(p => ({ id: p.id, label: p.label })); } catch (e) { return []; } });
-ipcMain.handle('pj:bookmark-folders', (e, id) => {
+handle('pj:bookmark-profiles', () => { try { return bookmarks.findProfiles().map(p => ({ id: p.id, label: p.label })); } catch (e) { return []; } });
+handle('pj:bookmark-folders', (e, id) => {
   const p = bookmarks.findProfiles().find(x => x.id === id); /* only a profile we listed ourselves */
-  return p ? bookmarks.readFolders(p.file) : [];
+  if (!p) return { ok: false, folders: [] };
+  try { return { ok: true, folders: bookmarks.readFolders(p.file) }; }
+  catch (err) { console.error('PromptJar: bookmarks', err && err.message); return { ok: false, folders: [] }; }
 });
 
 /* start-up tidy of pictures, after the library is read */
 let tidied = false;
-function tidyImages(lib) {
-  if (tidied || !lib) return; tidied = true;
-  const used = new Set();
-  for (const s of lib.sites || []) { if (s.icon) used.add(s.icon); if (s.image) used.add(s.image); }
-  siteimages.cleanup(IMAGES_DIR, used).catch(err => console.error('PromptJar: picture tidy', err));
+function tidyImages() {
+  if (tidied) return; tidied = true;
+  siteimages.cleanup(IMAGES_DIR, () => usedPictures).catch(err => console.error('PromptJar: picture tidy', err));
 }
 
-ipcMain.on('pj:show-folder', () => { shell.openPath(DATA_DIR); });
-ipcMain.on('pj:about', e => { if (win && e.sender === win.webContents) showAbout(); }); /* the sidebar's About button */
-ipcMain.on('pj:open-app-page', () => { shell.openExternal(APP_PAGE); }); /* About: PromptJar's GitHub page, a fixed address */
-ipcMain.on('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
-ipcMain.on('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; updater.closeCancelled(); });
+handle('pj:show-folder', () => shell.openPath(DATA_DIR).then(err => !err, () => false));
+listen('pj:about', () => showAbout()); /* the sidebar's About button */
+handle('pj:open-app-page', () => openOutside(APP_PAGE)); /* About: PromptJar's GitHub page, a fixed address */
+listen('pj:close-ok', () => { clearTimeout(closeTimer); closeAllowed = true; if (win && !win.isDestroyed()) win.close(); });
+listen('pj:close-cancel', () => { clearTimeout(closeTimer); closeTimer = null; updater.closeCancelled(); });
 /* the page heard the close request and is saving: don't force-close while it works */
-ipcMain.on('pj:flush-ack', () => { clearTimeout(closeTimer); closeTimer = null; });
-ipcMain.on('pj:version-sync', e => { e.returnValue = app.getVersion(); });
-ipcMain.on('pj:test-sync', e => { e.returnValue = quiet.test; }); /* the desktop tests' read-only window.__pj exists only in test runs */
+listen('pj:flush-ack', () => { clearTimeout(closeTimer); closeTimer = null; });
+listen('pj:version-sync', e => { e.returnValue = app.getVersion(); });
+listen('pj:test-sync', e => { e.returnValue = quiet.test; }); /* the desktop tests' read-only window.__pj exists only in test runs */
 /* right-click menu for a card or jar: the page sends plain labels and ids, main shows a native menu and answers with the id picked */
 function menuItems(list, depth) {
   if (!Array.isArray(list)) return [];
-  return list.slice(0, 300).map(i => {
+  return list.slice(0, 5000).map(i => {
     if (!i || typeof i !== 'object') return null;
     if (i.type === 'separator') return { type: 'separator' };
     const label = String(i.label || '').slice(0, 100);
@@ -285,7 +367,7 @@ function menuItems(list, depth) {
     return { label, id: String(i.id || '').slice(0, 100), enabled: i.enabled !== false };
   }).filter(Boolean);
 }
-ipcMain.handle('pj:item-menu', (e, items) => new Promise(res => {
+handle('pj:item-menu', (e, items) => new Promise(res => {
   const wrap = l => l.map(i => i.type === 'separator' ? i : i.submenu ? { label: i.label, submenu: wrap(i.submenu) } : { label: i.label, enabled: i.enabled, click: () => res(i.id) });
   const m = Menu.buildFromTemplate(wrap(menuItems(items, 0)));
   m.popup({ window: BrowserWindow.fromWebContents(e.sender) || undefined, callback: () => setTimeout(() => res(null), 0) });
@@ -311,7 +393,7 @@ function buildMenu() {
       { type: 'separator' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Help', submenu: [
       { id: 'check-updates', label: 'Check for updates…', click: () => updater.checkNow(true) },
-      { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => { settings.autoUpdate = i.checked; saveSettings(); } },
+      { label: 'Check for updates automatically', type: 'checkbox', checked: settings.autoUpdate, click: i => setAutoUpdate(i.checked) },
       { id: 'whats-new', label: 'What’s new', click: () => showWhatsNew(false) },
       { id: 'tour', label: 'Take the tour', click: () => send('pj:menu', 'tour') },
       { type: 'separator' },
@@ -351,6 +433,7 @@ function rememberBounds() {
   settings.bounds = { ...win.getNormalBounds(), maximized: win.isMaximized() };
   saveSettings();
 }
+let crashes = [], afterCrash = null;
 function createWindow() {
   win = new BrowserWindow({
     ...savedBounds(), minWidth: 900, minHeight: 600, backgroundColor: windowBg(), icon: ICON, title: 'PromptJar', show: false, ...quiet.opts(),
@@ -362,8 +445,20 @@ function createWindow() {
   const wc = win.webContents;
   win.once('ready-to-show', () => { if (!quiet.test && settings.bounds && settings.bounds.maximized) win.maximize(); quiet.show(win); });
   wc.on('did-start-loading', () => { pageReady = false; dropDialogs(); pendingImages = null; });
-  wc.on('did-finish-load', () => { pageReady = true; flushQueuedDialog(); showWhatsNewOnce(); });
-  wc.on('render-process-gone', () => { pageReady = false; dropDialogs(); });
+  wc.on('did-finish-load', () => { pageReady = true; flushQueuedDialog(); if (afterCrash) { const f = afterCrash; afterCrash = null; f(); } else showWhatsNewOnce(); });
+  /* the page crashed: open it again (everything saved is on disk) and say so. Not when it was closing anyway, and not over
+     and over: after three times in five minutes the window stays as it is and can simply be closed. */
+  wc.on('render-process-gone', (e, d) => {
+    pageReady = false; dropDialogs();
+    if (closeAllowed || !win || win.isDestroyed()) return;
+    if (closeTimer) { win.close(); return; }
+    const now = Date.now();
+    crashes = [...crashes.filter(t => now - t < 300000), now];
+    console.error('PromptJar: the page stopped', d && d.reason);
+    if (crashes.length > 3) return;
+    afterCrash = () => pageDialog({ kind: 'warn', eyebrow: 'Sorry about that', title: 'PromptJar had to start its page again', detail: 'Something went wrong and the page stopped. Your saved library is open again. If you were typing something, check that it’s there.', buttons: [{ id: 'ok', label: 'OK', style: 'ink' }] });
+    setTimeout(() => { if (win && !win.isDestroyed()) wc.reload(); }, 300);
+  });
   wc.on('will-navigate', e => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.on('context-menu', (e, p) => {
@@ -375,7 +470,8 @@ function createWindow() {
     } else if (p.selectionText && p.selectionText.trim()) tpl.push({ role: 'copy' });
     if (tpl.length) Menu.buildFromTemplate(tpl).popup({ window: win });
   });
-  /* let the page finish its last save before closing. If the page doesn't answer within 2 s it is stuck:
+  /* let the page finish its last save before closing. A busy page (a very big library) can need a few seconds to answer;
+     if it doesn't within 8 s it is stuck:
      close anyway rather than trap the window (main still waits for any save already running, see window-all-closed). */
   win.on('close', e => {
     rememberBounds();
@@ -383,7 +479,7 @@ function createWindow() {
     e.preventDefault();
     if (closeTimer) return; /* already asked */
     send('pj:flush', 'close');
-    closeTimer = setTimeout(() => { closeAllowed = true; if (win && !win.isDestroyed()) win.close(); }, 2000);
+    closeTimer = setTimeout(() => { closeAllowed = true; if (win && !win.isDestroyed()) win.close(); }, 8000);
   });
   /* Windows is shutting down or logging off: save right away (there may be no time to ask) */
   win.on('query-session-end', () => { shutdownAt = Date.now(); send('pj:flush', 'now'); });
@@ -398,11 +494,17 @@ else {
   app.whenReady().then(() => {
     app.setAppUserModelId('app.promptjar.desktop');
     loadSettings(); noteVersion(); nativeTheme.themeSource = settings.theme; hardenSession(session.defaultSession);
-    updater.init({ getWin: () => win, getSettings: () => settings, ask: pageDialog, progress: pct => send('pj:dialog-progress', pct), status: st => send('pj:update-status', st) });
+    updater.init({ getWin: () => win, getSettings: () => settings, ask: pageDialog, progress: pct => send('pj:dialog-progress', pct), status: st => send('pj:update-status', st),
+      /* remembered across the restart, so an update that didn't install can be explained */
+      installing: v => { if (v) settings.installing = v; else delete settings.installing; saveSettings(); } });
     buildMenu();
     createWindow();
-    updater.scheduleAutoCheck();
+    const tried = settings.installing;
+    const failed = !!tried && changelog.compare(tried, app.getVersion()) > 0;
+    if (tried) { delete settings.installing; saveSettings(); }
+    if (failed) updater.installFailed(tried); /* it offers to try again: no automatic check on top of that this time */
+    else updater.scheduleAutoCheck();
   });
   /* wait for any save still running before quitting */
-  app.on('window-all-closed', () => { store.idle().then(() => { if (updater.installRequested() && Date.now() - shutdownAt > 60000) updater.install(); else app.quit(); }); });
+  app.on('window-all-closed', () => { exporting.then(() => store.idle()).then(() => { if (updater.installRequested() && Date.now() - shutdownAt > 60000) updater.install(); else app.quit(); }); });
 }

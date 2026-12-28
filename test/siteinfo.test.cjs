@@ -1,6 +1,8 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
+const zlib = require('zlib');
+const os = require('os');
 const { readHead, isPrivateAddress, isOwnAddress, safeFetch, fetchSiteInfo, withDeadline } = require('../electron/siteinfo.cjs');
 
 let server, base;
@@ -160,4 +162,173 @@ test('a name server that never answers: the lookup still gives up on time', asyn
     assert.match(r.error, /too long/);
     assert.ok(Date.now() - t < 2000);
   } finally { if (saved !== undefined) process.env.PROMPTJAR_ALLOW_LOCAL_SITES = saved; }
+});
+
+/* a server that answers each request the way `handler` says, for the length of one test */
+async function withServer(handler, fn) {
+  const s = http.createServer(handler);
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  try { await fn('http://127.0.0.1:' + s.address().port); } finally { s.closeAllConnections(); s.close(); }
+}
+const PAGE = Buffer.from('<html><head><title>Hello</title></head>' + require('crypto').randomBytes(40000).toString('hex'));
+const PACK = { gzip: zlib.gzipSync, deflate: zlib.deflateSync, br: zlib.brotliCompressSync };
+/* "still waiting" instead of a test that never ends */
+const within = (ms, work) => withDeadline(work, ms, 'still waiting');
+
+test('a reply that ends early is a quick, clean error: plain and compressed, however the line is cut', async () => {
+  await withServer((req, res) => {
+    const [, enc, how] = req.url.split('/');
+    const body = PACK[enc] ? PACK[enc](PAGE) : PAGE;
+    const head = { 'content-type': 'text/html', ...(PACK[enc] ? { 'content-encoding': enc } : {}) };
+    if (how !== 'short') head['content-length'] = body.length; /* 'short': chunked, and the last chunk never comes */
+    res.writeHead(200, head);
+    res.write(body.subarray(0, Math.floor(body.length / 2)));
+    setTimeout(() => (how === 'reset' ? req.socket.resetAndDestroy() : req.socket.end()), 30);
+  }, async url => {
+    for (const enc of ['plain', 'gzip', 'deflate', 'br']) for (const how of ['end', 'reset', 'short']) {
+      const r = await within(4000, safeFetch(url + '/' + enc + '/' + how, { timeout: 3000 }));
+      assert.notEqual(r, 'still waiting', enc + ' ' + how);
+      assert.equal(r.ok, false, enc + ' ' + how);
+      assert.match(r.error, /Couldn’t reach/, enc + ' ' + how);
+    }
+  });
+});
+
+test('compressed data that stops in the middle is an error even when the reply itself looks finished', async () => {
+  await withServer((req, res) => {
+    const enc = req.url.slice(1), body = PACK[enc](PAGE);
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': enc });
+    res.end(body.subarray(0, Math.floor(body.length / 2)));
+  }, async url => {
+    for (const enc of ['gzip', 'deflate', 'br']) assert.equal((await within(4000, safeFetch(url + '/' + enc, { timeout: 3000 }))).ok, false, enc);
+  });
+});
+
+test('whole compressed pages are still read', async () => {
+  await withServer((req, res) => {
+    const enc = req.url.slice(1);
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': enc });
+    res.end(PACK[enc](PAGE));
+  }, async url => {
+    for (const enc of ['gzip', 'deflate', 'br']) {
+      const r = await safeFetch(url + '/' + enc);
+      assert.equal(r.ok, true, enc); assert.ok(r.body.equals(PAGE), enc);
+    }
+  });
+});
+
+test('one time limit covers a body that trickles forever', async () => {
+  let timer;
+  await withServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' });
+    const z = zlib.createGzip(); z.pipe(res);
+    timer = setInterval(() => { z.write('x'); z.flush(); }, 20);
+    res.on('close', () => clearInterval(timer));
+  }, async url => {
+    const r = await within(4000, safeFetch(url + '/', { timeout: 300 }));
+    assert.equal(r.ok, false); assert.match(r.error, /too long/);
+  });
+  clearInterval(timer);
+});
+
+test('at the size limit the download and the unpacking both stop', async t => {
+  let unpacked = null;
+  const real = zlib.createGunzip;
+  t.mock.method(zlib, 'createGunzip', (...a) => (unpacked = real(...a)));
+  const big = zlib.gzipSync(Buffer.alloc(64 * 1024 * 1024)); /* 64 KB that unpack to 64 MB */
+  await withServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' }); res.end(big); }, async url => {
+    const r = await safeFetch(url + '/', { maxBytes: 100000 });
+    assert.equal(r.ok, true); assert.equal(r.body.length, 100000);
+    assert.equal(unpacked.destroyed, true, 'the unpacker is stopped');
+    const after = unpacked.bytesWritten;
+    await new Promise(done => setTimeout(done, 100));
+    assert.equal(unpacked.bytesWritten, after, 'and takes in no more');
+  });
+});
+
+test('a signal stops a lookup at once: before it starts, while waiting, and in the middle of the page', async () => {
+  await withServer((req, res) => {
+    if (req.url === '/silent') return;
+    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip' }); res.write(zlib.gzipSync(PAGE).subarray(0, 100));
+  }, async url => {
+    const early = await within(2000, fetchSiteInfo(url + '/silent', { signal: AbortSignal.abort() }));
+    assert.equal(early.ok, false); assert.match(early.error, /stopped/);
+    for (const where of ['/silent', '/half']) {
+      const stop = new AbortController(); setTimeout(() => stop.abort(), 100);
+      const t = Date.now(), r = await within(3000, fetchSiteInfo(url + where, { signal: stop.signal }));
+      assert.equal(r.ok, false, where); assert.match(r.error, /stopped/, where);
+      assert.ok(Date.now() - t < 1500, where);
+    }
+  });
+});
+
+test('special-purpose addresses are refused; ordinary public ones are not', () => {
+  for (const ip of ['192.0.0.8', '192.0.2.1', '192.88.99.1', '198.18.0.1', '198.19.255.255', '198.51.100.7', '203.0.113.9', '240.0.0.1', '255.255.255.255',
+    '64:ff9b:1::1', '100::1', '100:0:0:1::1', '2001:db8::1', '2001::1', '2001:2::1', '3fff::1', '5f00::1', '::ffff:198.18.0.1', '64:ff9b::192.0.2.1', '2002:cb00:7109::1', '::ffff:0:7f00:1', '4000::1'])
+    assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ['192.0.1.1', '192.0.3.1', '198.17.255.255', '198.20.0.1', '203.0.114.1', '100.128.0.1', '192.31.196.1', '223.255.255.255', '93.184.216.34',
+    '2001:4860:4860::8888', '2a00:1450:4001::1', '2620:4f:8000::1', '2001:1::1', '2001:20::1', '::ffff:93.184.216.34', '64:ff9b::5db8:d822'])
+    assert.equal(isPrivateAddress(ip), false, ip);
+});
+
+test('a redirect or picture link is held to the same rules as the first link', async () => {
+  const asked = [];
+  const lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  const redirectTo = to => async u => { asked.push(u); return u === 'https://start.example/' ? new Response(null, { status: 302, headers: { location: to } }) : new Response('x'); };
+  delete process.env.PROMPTJAR_ALLOW_LOCAL_SITES;
+  try {
+    for (const bad of ['https://user:pass@other.example/', 'https://intranet/', 'ftp://other.example/', 'http://198.18.0.1/'])
+      assert.equal((await safeFetch('https://start.example/', { lookup, fetch: redirectTo(bad) })).ok, false, bad);
+    assert.equal(asked.length, 4, 'none of the bad addresses was asked');
+    assert.equal((await safeFetch('https://me@start.example/', { lookup, fetch: redirectTo('/x') })).ok, false, 'a picture link with a name in it');
+    assert.equal((await safeFetch('https://start.example/', { lookup, fetch: redirectTo('https://fine.example/') })).ok, true);
+  } finally { process.env.PROMPTJAR_ALLOW_LOCAL_SITES = '1'; }
+});
+
+test('readHead: comments, scripts and styles are ignored', () => {
+  const h = readHead('<head><!-- <title>Old</title><meta property="og:title" content="Older"> --><script>var t = "<title>No</title></head>";</script>'
+    + '<style>a::after{content:"<meta name=description content=No>"}</style><title>Real</title><meta name="description" content="Yes"></head>', 'https://ex.com/');
+  assert.equal(h.title, 'Real'); assert.equal(h.description, 'Yes');
+  assert.equal(readHead('<!--><title>After an empty comment</title>', 'https://ex.com/').title, 'After an empty comment');
+});
+
+test('readHead: a ">" inside quotes is part of the value', () => {
+  const h = readHead('<meta data-x="a>b" property="og:title" content="A > B"><meta name="description" content=\'x -> y\'><link data-t="1>0" rel="icon" href="/i.png">', 'https://ex.com/');
+  assert.equal(h.title, 'A > B'); assert.equal(h.description, 'x -> y');
+  assert.deepEqual(h.icons.map(i => i.href), ['https://ex.com/i.png']);
+});
+
+test('readHead takes the same short time whatever a hostile page holds', () => {
+  const MB = 1024 * 1024, fill = s => s.repeat(Math.ceil(MB / s.length)).slice(0, MB);
+  const pages = ['<meta ', '<meta a="', '<', '</', '</x', '<!--', '<!', '<title>', '<script>', '<a ', '<meta a=1 ', '&', '<base ', '<link rel=icon ', '<meta property=og:title content=x>'].map(s => [s, fill(s) + '</head>']);
+  pages.push(['many icons', Array.from({ length: 30000 }, (_, i) => '<link rel=icon href=i' + i + '>').join('')]);
+  pages.push(['long sizes', '<link rel=icon href=a sizes="' + fill('1') + '">']);
+  for (const [name, page] of pages) {
+    let ms = Infinity; /* the best of five: a busy PC can hold up any single one */
+    for (let i = 0; i < 5 && ms >= 100; i++) { const t = performance.now(); readHead(page, 'https://ex.com/'); ms = Math.min(ms, performance.now() - t); }
+    assert.ok(ms < 100, name + ' took ' + Math.round(ms) + ' ms');
+  }
+});
+
+test('a VPN that answers names with a stand-in address (198.18.x.x) does not block lookups; without one, or typed in a link, it is refused', async t => {
+  const lookup = async () => [{ address: '198.18.0.7', family: 4 }], ok = async () => new Response('x');
+  delete process.env.PROMPTJAR_ALLOW_LOCAL_SITES;
+  try {
+    let nets = { lan: [{ address: '192.168.1.5', family: 'IPv4' }] };
+    t.mock.method(os, 'networkInterfaces', () => nets);
+    assert.equal((await safeFetch('https://site.example/', { lookup, fetch: ok })).ok, false, 'no VPN here');
+    nets = { ...nets, vpn: [{ address: '198.18.0.1', family: 'IPv4' }] };
+    assert.equal((await safeFetch('https://site.example/', { lookup, fetch: ok })).ok, true);
+    assert.equal((await safeFetch('https://site.example/', { lookup: async () => [{ address: '198.18.0.1', family: 4 }], fetch: ok })).ok, false, 'this computer itself');
+    assert.equal((await safeFetch('https://198.18.0.7/', { lookup, fetch: ok })).ok, false);
+    assert.equal((await safeFetch('https://site.example/', { lookup: async () => [{ address: '10.0.0.1', family: 4 }], fetch: ok })).ok, false);
+  } finally { process.env.PROMPTJAR_ALLOW_LOCAL_SITES = '1'; }
+});
+
+test('a site that is busy or broken for the moment is a failure (tried again later); one that refuses robots is not', async () => {
+  let status = 200;
+  await withServer((req, res) => { res.writeHead(status, { 'content-type': 'text/html' }); res.end('<title>Busy</title>'); }, async url => {
+    for (status of [408, 429, 500, 503]) { const r = await fetchSiteInfo(url + '/'); assert.equal(r.ok, false, status); assert.match(r.error, /right now/); }
+    for (status of [401, 403]) assert.equal((await fetchSiteInfo(url + '/')).ok, true, status);
+  });
 });

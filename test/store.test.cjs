@@ -5,7 +5,9 @@ const os = require('os');
 const path = require('path');
 const store = require('../electron/store.cjs');
 
-const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pj-store-')), 'library.json');
+const made = [];
+const tmpFile = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pj-store-')); made.push(d); return path.join(d, 'library.json'); };
+process.on('exit', () => made.forEach(d => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* still open */ } }));
 
 test('missing file: starter library is returned and written', async () => {
   const f = tmpFile();
@@ -331,4 +333,221 @@ test('a save that fails while writing, flushing or renaming leaves the old file 
     await store.saveLibrary(f, mine('Next'));
     assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).prompts[0].title, 'Next', step + ': the next save lands');
   }
+});
+
+/* ---------- 0.5.3: the library changed somewhere else, safety copies, damaged values ---------- */
+const withPrompt = title => { const l = store.defaultLibrary(); l.prompts = [{ ...l.prompts[0], title }]; return l; };
+const titleIn = f => JSON.parse(fs.readFileSync(f, 'utf8')).prompts[0].title;
+
+test('a library changed by another PC is not written over; with force it is kept as a copy first', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('Mine'));
+  await store.loadLibrary(f);
+  fs.writeFileSync(f, JSON.stringify(withPrompt('From the other PC')));
+  await assert.rejects(store.saveLibrary(f, withPrompt('Mine, edited')), { code: 'CHANGED' });
+  assert.equal(titleIn(f), 'From the other PC');
+  const r = await store.saveLibrary(f, withPrompt('Mine, edited'), { force: true });
+  assert.equal(titleIn(f), 'Mine, edited');
+  assert.equal(titleIn(path.join(path.dirname(f), r.kept)), 'From the other PC');
+  assert.equal((await store.saveLibrary(f, withPrompt('Next'))).kept, '', 'the next save is an ordinary one');
+});
+
+test('a library file that was only touched (same contents) saves normally', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('One'));
+  await store.loadLibrary(f);
+  const later = new Date(Date.now() + 5000); fs.utimesSync(f, later, later);
+  await store.saveLibrary(f, withPrompt('Two'));
+  assert.equal(titleIn(f), 'Two');
+});
+
+test('two kept copies in the same second do not replace each other', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('A')); const a = await store.keepCopy(f, 'before-restore');
+  await store.saveLibrary(f, withPrompt('B')); const b = await store.keepCopy(f, 'before-restore');
+  assert.notEqual(a, b);
+  assert.equal(titleIn(path.join(path.dirname(f), a)), 'A');
+  assert.equal(titleIn(path.join(path.dirname(f), b)), 'B');
+});
+
+test('a copy just made is never pruned, even when its date sorts first (clock set back)', async () => {
+  const f = tmpFile(), dir = path.dirname(f);
+  await store.saveLibrary(f, withPrompt('Now'));
+  for (let i = 10; i < 22; i++) fs.writeFileSync(path.join(dir, `library.before-restore-2099-01-${i}T00-00-00.json`), '{}');
+  const name = await store.keepCopy(f, 'before-restore');
+  assert.ok(fs.existsSync(path.join(dir, name)));
+  assert.equal(fs.readdirSync(dir).filter(n => n.startsWith('library.before-restore-')).length, 10);
+});
+
+test('damaged library: a daily copy that is newer than the .bak is opened first', async () => {
+  const f = tmpFile(), dir = path.dirname(f), snap = path.join(dir, 'snapshots', 'library-2026-12-20.json');
+  fs.mkdirSync(path.dirname(snap));
+  fs.writeFileSync(f, '{ broken');
+  fs.writeFileSync(f + '.bak', JSON.stringify(withPrompt('Old bak')));
+  fs.writeFileSync(snap, JSON.stringify(withPrompt('Newer daily copy')));
+  fs.utimesSync(f + '.bak', new Date('2026-12-01'), new Date('2026-12-01'));
+  fs.utimesSync(snap, new Date('2026-12-20'), new Date('2026-12-20'));
+  assert.equal((await store.loadLibrary(f)).library.prompts[0].title, 'Newer daily copy');
+});
+
+test('a safety copy keeps the date of the file it was made from', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('A'));
+  const old = new Date('2026-11-05T10:00:00Z'); fs.utimesSync(f, old, old);
+  await store.saveLibrary(f, withPrompt('B'));
+  assert.equal(Math.round(fs.statSync(f + '.bak').mtimeMs / 1000), old.getTime() / 1000);
+});
+
+test('a save says when its safety copy could not be made', async () => {
+  const f = tmpFile();
+  assert.equal((await store.saveLibrary(f, withPrompt('A'))).copied, true);
+  fs.mkdirSync(f + '.bak');
+  assert.equal((await store.saveLibrary(f, withPrompt('B'))).copied, false);
+  assert.equal(titleIn(f), 'B', 'the save itself still works');
+});
+
+test('texts too long to keep are reported and the original file is kept', async () => {
+  const f = tmpFile(), l = withPrompt('Long'); l.prompts[0].text = 'a'.repeat(store.LIMITS.text + 5);
+  fs.writeFileSync(f, JSON.stringify(l));
+  const r = await store.loadLibrary(f);
+  assert.match(r.notice, /1 very long text was shortened/);
+  const kept = fs.readdirSync(path.dirname(f)).find(n => n.startsWith('library.repaired-'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(f), kept), 'utf8')).prompts[0].text.length, store.LIMITS.text + 5);
+});
+
+test('lists and objects where text belongs never break loading and never pass as picture names', () => {
+  const l = store.defaultLibrary();
+  l.sites = [{ url: { toString: 1 } }, { url: 'https://a.example', icon: ['abcdef12.png'], image: ['abcdef12.jpg'] }];
+  l.repos = [{ owner: ['a'], repo: ['b'] }];
+  const clean = store.normalizeLibrary(l);
+  assert.equal(clean.sites.length, 1);
+  assert.deepEqual([clean.sites[0].icon, clean.sites[0].image, clean.repos.length], ['', '', 0]);
+});
+
+test('a waiting bookmark keeps its failed tries; a finished one carries neither mark', () => {
+  const l = store.defaultLibrary();
+  l.sites = [{ url: 'https://a.example', needsInfo: true, infoTries: 2, autoTitle: true }, { url: 'https://b.example', infoTries: 2, autoTitle: true }];
+  const [a, b] = store.normalizeLibrary(l).sites;
+  assert.deepEqual([a.infoTries, a.autoTitle, 'infoTries' in b, 'autoTitle' in b], [2, true, false, false]);
+});
+
+/* another PC's version arriving at the worst moment: right before PromptJar puts its own file in place */
+const arrives = (t, f, lib, when = to => to === f) => {
+  const real = fs.promises.open; let done = false;
+  t.mock.method(fs.promises, 'open', async (p, ...x) => { if (!done && String(p).startsWith(f + '.tmp-') && when(f)) { done = true; fs.writeFileSync(f, JSON.stringify(lib)); } return real(p, ...x); });
+};
+
+test('a version that arrives in the middle of a save is not written over; with force it is kept first', async t => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('Mine'));
+  arrives(t, f, withPrompt('Late'));
+  await assert.rejects(store.saveLibrary(f, withPrompt('Mine 2')), { code: 'CHANGED' });
+  assert.equal(titleIn(f), 'Late');
+  t.mock.restoreAll();
+  arrives(t, f, withPrompt('Later still'));
+  const r = await store.saveLibrary(f, withPrompt('Mine 3'), { force: true });
+  assert.equal(titleIn(f), 'Mine 3');
+  assert.equal(titleIn(path.join(path.dirname(f), r.kept)), 'Later still');
+  assert.ok(fs.readdirSync(path.dirname(f)).some(n => n.startsWith('library.other-version-') && titleIn(path.join(path.dirname(f), n)) === 'Late'), 'the first one too');
+});
+
+test('another version with the same size and date is noticed', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('Mine')); await store.loadLibrary(f);
+  const st = fs.statSync(f), text = fs.readFileSync(f, 'utf8').replace('"Mine"', '"Ours"');
+  fs.writeFileSync(f, text); fs.utimesSync(f, st.atime, st.mtime);
+  assert.equal(fs.statSync(f).size, st.size);
+  await assert.rejects(store.saveLibrary(f, withPrompt('Next')), { code: 'CHANGED' });
+});
+
+test('a library that arrives while a missing or damaged one is being replaced is opened, not written over', async t => {
+  for (const start of ['missing', 'missing with a backup', 'damaged']) {
+    const f = tmpFile();
+    if (start === 'damaged') fs.writeFileSync(f, '{ broken');
+    if (start !== 'missing') fs.writeFileSync(f + '.bak', JSON.stringify(withPrompt('Old')));
+    arrives(t, f, withPrompt('From OneDrive'));
+    const r = await store.loadLibrary(f);
+    t.mock.restoreAll();
+    assert.equal(r.library.prompts[0].title, 'From OneDrive', start);
+    assert.equal(titleIn(f), 'From OneDrive', start);
+  }
+});
+
+test('opening the other version fails (locked): the next save still asks', async t => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('Mine'));
+  fs.writeFileSync(f, JSON.stringify(withPrompt('Other')));
+  const real = fs.promises.readFile;
+  t.mock.method(fs.promises, 'readFile', async (p, ...x) => { if (p === f) throw Object.assign(new Error('locked'), { code: 'EIO' }); return real(p, ...x); });
+  await assert.rejects(store.loadLibrary(f), { code: 'EIO' });
+  t.mock.restoreAll();
+  await assert.rejects(store.saveLibrary(f, withPrompt('Mine 2')), { code: 'CHANGED' });
+  assert.equal(titleIn(f), 'Other');
+});
+
+test('copies made at the same moment get names of their own', async () => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('A'));
+  const names = await Promise.all([store.keepCopy(f, 'before-restore'), store.keepLibrary(f, withPrompt('B'), 'before-restore'), store.keepCopy(f, 'before-restore')]);
+  assert.equal(new Set(names).size, 3);
+  assert.deepEqual(names.map(n => titleIn(path.join(path.dirname(f), n))), ['A', 'B', 'A']);
+});
+
+test('the newest copy wins to the millisecond', async () => {
+  const f = tmpFile(), dir = path.join(path.dirname(f), 'snapshots'); fs.mkdirSync(dir);
+  const put = (p, title, ms) => { fs.writeFileSync(p, JSON.stringify(withPrompt(title))); fs.utimesSync(p, new Date(ms), new Date(ms)); };
+  const t0 = Date.parse('2026-12-20T10:00:00.000Z');
+  put(f + '.bak', 'bak', t0 + 100); put(path.join(dir, 'library-2026-12-19.json'), 'newest', t0 + 800); put(path.join(dir, 'library-2026-12-20.json'), 'middle', t0 + 400);
+  assert.equal((await store.loadLibrary(f)).library.prompts[0].title, 'newest');
+});
+
+test('another version put in place while the last check is still reading the old one is noticed', async t => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('Mine'));
+  const real = fs.promises.readFile; let n = 0;
+  t.mock.method(fs.promises, 'readFile', async (p, ...x) => {
+    const text = await real(p, ...x);
+    if (p === f && ++n === 2) { fs.writeFileSync(f + '.sync', JSON.stringify(withPrompt('Late'))); fs.renameSync(f + '.sync', f); }
+    return text;
+  });
+  await assert.rejects(store.saveLibrary(f, withPrompt('Mine 2')), { code: 'CHANGED' });
+  assert.equal(titleIn(f), 'Late');
+});
+
+test('a safety copy whose date can not be read stops the recovery, instead of an older one being opened', async t => {
+  const f = tmpFile(), dir = path.join(path.dirname(f), 'snapshots'); fs.mkdirSync(dir);
+  fs.writeFileSync(f + '.bak', JSON.stringify(withPrompt('Newest')));
+  fs.writeFileSync(path.join(dir, 'library-2026-12-01.json'), JSON.stringify(withPrompt('Old')));
+  const real = fs.promises.stat;
+  t.mock.method(fs.promises, 'stat', async (p, ...x) => { if (p === f + '.bak') throw Object.assign(new Error('no'), { code: 'EIO' }); return real(p, ...x); });
+  await assert.rejects(store.loadLibrary(f), { code: 'EIO' });
+  assert.ok(!fs.existsSync(f));
+});
+
+test('a refused save keeps what is on screen safe before the next turn; quitting waits for it; a failure is told', async () => {
+  const f = tmpFile(), to = path.join(path.dirname(f), 'app', 'unsaved.json');
+  await store.saveLibrary(f, withPrompt('Mine'));
+  fs.writeFileSync(f, JSON.stringify(withPrompt('Other')));
+  const refused = store.saveLibrary(f, withPrompt('Mine 2'), { holdTo: to }).then(() => null, e => e);
+  await store.idle();
+  assert.equal(titleIn(to), 'Mine 2');
+  assert.equal((await refused).held, true);
+  /* a restore that is refused: what is on screen counts, not the backup */
+  await store.saveLibrary(f, withPrompt('Backup'), { holdTo: to, onScreen: withPrompt('Screen') }).then(() => assert.fail(), e => assert.equal(e.code, 'CHANGED'));
+  assert.equal(titleIn(to), 'Screen');
+  fs.writeFileSync(path.join(path.dirname(f), 'blocked'), '');
+  await store.saveLibrary(f, withPrompt('Mine 3'), { holdTo: path.join(path.dirname(f), 'blocked', 'x.json') }).then(() => assert.fail(), e => assert.equal(e.held, false));
+  assert.equal(titleIn(f), 'Other');
+});
+
+test('a file that is gone for a moment while it is swapped still counts as changed', async t => {
+  const f = tmpFile();
+  await store.saveLibrary(f, withPrompt('Mine'));
+  const real = fs.promises.readFile; let n = 0;
+  t.mock.method(fs.promises, 'readFile', async (p, ...x) => {
+    if (p === f && ++n === 2) { fs.writeFileSync(f, JSON.stringify(withPrompt('Late'))); throw Object.assign(new Error('gone'), { code: 'ENOENT' }); }
+    return real(p, ...x);
+  });
+  await assert.rejects(store.saveLibrary(f, withPrompt('Mine 2')), { code: 'CHANGED' });
+  assert.equal(titleIn(f), 'Late');
 });

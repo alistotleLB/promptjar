@@ -218,11 +218,15 @@
       <button type="button" class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="fields">
-      <div class="field" id="fgUrl"><label for="gUrl">GitHub link</label><input id="gUrl" maxlength="500" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" aria-describedby="gLookup gUrlErr"><span class="hint lookup" id="gLookup" role="status" aria-live="polite"></span><span class="err" id="gUrlErr">Paste a GitHub repo link, like https://github.com/owner/repo.</span></div>
+      <div class="field" id="fgUrl"><label for="gUrl">GitHub link</label><input id="gUrl" maxlength="20000" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" aria-describedby="gLookup gUrlErr"><span class="hint lookup" id="gLookup" role="status" aria-live="polite"></span><span class="err" id="gUrlErr">Paste a GitHub repo link, like https://github.com/owner/repo.</span></div>
       <p class="dup" id="gDup" hidden><span id="gDupText"></span> <button type="button" class="inline-link" id="gDupOpen">Show saved one</button></p>
       <p class="dup" id="gSiteOffer" hidden>This isn’t a GitHub repo link. <button type="button" class="inline-link" id="gToSite">Save it as a website instead</button></p>
       <div class="field" id="fgTitle"><label for="gTitle">Title</label><input id="gTitle" maxlength="120" placeholder="Filled in from GitHub" aria-describedby="gTitleErr"><span class="err" id="gTitleErr">Give it a title.</span></div>
       <div class="field"><label for="gDesc">Description</label><textarea id="gDesc" class="short" maxlength="300" placeholder="Filled in from GitHub"></textarea><span class="meta" id="gMeta" hidden></span></div>
+      <div class="confirm-zone" id="gMoveZone" hidden>
+        <p id="gMoveText"></p>
+        <div class="modal-actions"><button type="button" class="btn btn-ghost" id="gMoveKeep">Keep mine</button><button type="button" class="btn btn-orange" id="gMoveUse">Replace</button></div>
+      </div>
       <div class="field"><label for="gJar">Jar</label><select id="gJar"></select></div>
       <div class="field"><label for="gNote">My note <span class="optional">(optional)</span></label><textarea id="gNote" class="short" maxlength="2000" placeholder="Why you saved it, or what you’d use it for"></textarea></div>
     </div>
@@ -241,14 +245,14 @@
       <button type="button" class="x" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="fields">
-      <div class="field" id="fsUrl"><label for="sUrl">Link</label><input id="sUrl" maxlength="2000" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="sLookup sUrlErr"><span class="hint lookup" id="sLookup" role="status" aria-live="polite"></span><span class="err" id="sUrlErr">Paste a web link, like https://example.com.</span></div>
+      <div class="field" id="fsUrl"><label for="sUrl">Link</label><input id="sUrl" maxlength="20000" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="sLookup sUrlErr"><span class="hint lookup" id="sLookup" role="status" aria-live="polite"></span><span class="err" id="sUrlErr">Paste a web link, like https://example.com.</span></div>
       <p class="dup" id="sDup" hidden><span id="sDupText"></span> <button type="button" class="inline-link" id="sDupOpen">Show saved one</button></p>
       <p class="dup" id="sGitOffer" hidden>This is a GitHub repo. <button type="button" class="inline-link" id="sToGit">Save it as a git instead</button></p>
       <div class="site-big small" id="sPic" hidden></div>
       <div class="field" id="fsTitle"><label for="sTitle">Title</label><div class="with-icon"><span class="site-icon-slot" id="sIcon"></span><input id="sTitle" maxlength="120" placeholder="Filled in from the site" aria-describedby="sTitleErr"></div><span class="err" id="sTitleErr">Give it a title.</span></div>
       <div class="field"><label for="sDesc">Description</label><textarea id="sDesc" class="short" maxlength="300" placeholder="Filled in from the site"></textarea></div>
       <div class="confirm-zone" id="sAgainZone" hidden>
-        <p>New details found. Replace your title and description with them?</p>
+        <p id="sAgainText">New details found. Replace your title and description with them?</p>
         <div class="modal-actions"><button type="button" class="btn btn-ghost" id="sAgainKeep">Keep mine</button><button type="button" class="btn btn-orange" id="sAgainUse">Replace</button></div>
       </div>
       <div class="field"><label for="sJar">Jar</label><select id="sJar"></select></div>
