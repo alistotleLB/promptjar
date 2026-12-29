@@ -1,6 +1,6 @@
 {
   "name": "promptjar",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "PromptJar: a playful library for your AI prompts, GitHub repos and websites, kept in colored jars",
   "main": "electron/main.cjs",
   "private": true,
@@ -35,6 +35,9 @@
   "build": {
     "appId": "app.promptjar.desktop",
     "productName": "PromptJar",
+    "electronLanguages": [
+      "en-US"
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"

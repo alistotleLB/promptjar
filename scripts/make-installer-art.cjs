@@ -1,5 +1,5 @@
 /* Draws the NSIS installer art in build/: installerSidebar.bmp, uninstallerSidebar.bmp (164x314) and
-   installerHeader.bmp (150x57), as 24-bit BMP. Runs offscreen, no window. Run: npx electron scripts/make-installer-art.cjs */
+   installerHeader.bmp (150x57), and the "Updating PromptJar" window (installing-*.bmp, see build/installing.nsh), as 24-bit BMP. Runs offscreen, no window. Run: npx electron scripts/make-installer-art.cjs */
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const os = require('os');
@@ -44,6 +44,16 @@ const header = `
   ${spark('#FBE7A6', 10, 'right:4px;top:4px')}
 </div>`;
 
+// the window shown while "Restart to update" installs: the colours of the app's own dialogs, 400x150 at 100%
+const installing = (dark, zoom) => `
+<div class="art" style="width:400px;height:151px;zoom:${zoom};background:${dark ? '#212229' : '#FFF6EE'}">
+  ${jar(dark ? '#FF7A1F' : '#E4582A', 84, 'position:absolute;left:28px;top:33px')}
+  ${spark(dark ? '#FFD04F' : '#1F2230', 13, 'left:20px;top:30px')}
+  ${spark(dark ? '#F4F2EF' : '#1F2230', 10, 'left:106px;top:22px')}
+  <div style="position:absolute;left:134px;top:36px;font:800 23px/30px Bricolage;letter-spacing:-.4px;color:${dark ? '#F4F2EF' : '#1F2230'};white-space:nowrap">Updating PromptJar…</div>
+  <div style="position:absolute;left:134px;top:70px;width:240px;font:400 15px/22px Figtree;color:${dark ? '#A9A8B0' : '#5B5E6C'}">This can take a minute.<br>PromptJar opens again by itself.</div>
+</div>`;
+
 const page = body => `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Bricolage;font-weight:800;src:url('${url('bricolage-grotesque-latin-800-normal.woff2')}')}
 @font-face{font-family:Figtree;font-weight:400;src:url('${url('figtree-latin-400-normal.woff2')}')}
@@ -83,7 +93,7 @@ function toBmp(bgra, w, h) {
 async function render(html, w, h, files) {
   const tmp = path.join(os.tmpdir(), `promptjar-art-${process.pid}-${w}.html`);
   fs.writeFileSync(tmp, html);
-  const win = new BrowserWindow({ width: 400, height: 400, show: false, frame: false, useContentSize: true, webPreferences: { offscreen: true } });
+  const win = new BrowserWindow({ width: 800, height: 400, show: false, frame: false, useContentSize: true, webPreferences: { offscreen: true } });
   await win.loadFile(tmp);
   await win.webContents.executeJavaScript('document.fonts.load("800 20px Bricolage").then(() => document.fonts.ready)');
   await new Promise(r => setTimeout(r, 400));
@@ -104,5 +114,6 @@ app.whenReady().then(async () => {
   fs.mkdirSync(OUT, { recursive: true });
   await render(page(sidebar), 164, 314, ['installerSidebar.bmp', 'uninstallerSidebar.bmp']);
   await render(page(header), 150, 57, ['installerHeader.bmp']);
+  for (const theme of ['light', 'dark']) for (const pct of [100, 125, 150, 175, 200]) await render(page(installing(theme === 'dark', pct / 100)), 4 * pct, Math.ceil(1.5 * pct), [`installing-${theme}-${pct}.bmp`]);
   app.quit();
 });

@@ -14,6 +14,20 @@
   StrCpy $isForceCurrentInstall "1"
 !macroend
 
+; "Restart to update": show that PromptJar is being updated (see installing.nsh)
+!ifndef BUILD_UNINSTALLER
+  !include "LogicLib.nsh"
+  !include "WordFunc.nsh"
+  !include "${BUILD_RESOURCES_DIR}\installing.nsh"
+!endif
+!macro customInit
+  ${If} ${Silent}
+  ${AndIf} ${isUpdated}
+  ${AndIf} ${isForceRun}
+    Call ShowInstalling
+  ${EndIf}
+!macroend
+
 ; The template shows no welcome page unless this macro exists.
 !macro customWelcomePage
   !define MUI_WELCOMEPAGE_TITLE "Welcome to PromptJar"

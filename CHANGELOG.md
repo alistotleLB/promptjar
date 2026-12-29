@@ -3,6 +3,11 @@
 PromptJar shows the items of each version in its own "What's new" window, so keep them short:
 at most 5 per version, each `Name: what it does for you`.
 
+## 0.5.4 - 2026-12-28
+
+- Clearer updates: a small window shows that PromptJar is installing and opens again by itself.
+- General performance and stability improvements.
+
 ## 0.5.3 - 2026-12-28
 
 - Two computers, one library: if your prompts changed somewhere else, PromptJar asks which version to use and keeps both.
