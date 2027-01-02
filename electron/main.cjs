@@ -264,7 +264,7 @@ async function exportBackup(library) {
 
 handle('pj:import', async () => {
   try {
-    const r = await dialog.showOpenDialog(win, { title: 'Restore from a backup', defaultPath: app.getPath('documents'), properties: ['openFile'], filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
+    const r = await dialog.showOpenDialog(win, { title: 'Check or restore a backup', defaultPath: app.getPath('documents'), properties: ['openFile'], filters: [{ name: 'PromptJar backup', extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
     const stat = await fs.promises.stat(r.filePaths[0]);
     if (stat.size > MAX_BACKUP) return { ok: false, error: 'That file is too big to be a PromptJar backup.' };
@@ -320,7 +320,7 @@ handle('pj:site-info', async (e, text, background) => {
       siteinfo.withDeadline(siteimages.saveFirstIcon(IMAGES_DIR, i.iconUrls, stop), 8000, ''),
       siteinfo.withDeadline(siteimages.saveImage(IMAGES_DIR, i.imageUrl, 'image', stop), 8000, ''),
     ]);
-    /* the saved link stays the one Ali gave (a redirect may be a login page) */
+    /* the saved link stays the one that was typed in (a redirect may be a login page) */
     return { ok: true, url, info: { title: i.title, description: i.description, icon, image, empty: !!i.empty } };
   } catch (err) { console.error('PromptJar: site lookup', err); return { ok: false, error: 'Couldn’t look that site up. You can type the title yourself.', url }; }
 });
@@ -382,7 +382,7 @@ function buildMenu() {
       { label: 'Import bookmarks…', click: () => send('pj:menu', 'import-bookmarks') },
       { type: 'separator' },
       { label: 'Back up your library…', click: () => send('pj:menu', 'backup') },
-      { label: 'Restore from a backup…', click: () => send('pj:menu', 'restore') },
+      { label: 'Check or restore a backup…', click: () => send('pj:menu', 'restore') },
       { label: 'Show the PromptJar folder', click: () => shell.openPath(DATA_DIR) },
       { type: 'separator' },
       { label: 'Exit', click: () => { if (win && !win.isDestroyed()) win.close(); else app.quit(); } },

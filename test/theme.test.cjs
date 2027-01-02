@@ -21,6 +21,6 @@ test('windowBackground matches the page background so opening never flashes', ()
   assert.equal(windowBackground('dark', false), '#16171D');
 });
 
-test('labels are the words Ali sees', () => {
+test('labels are the words shown in the app', () => {
   assert.deepEqual(THEME_LABELS, { system: 'Match Windows', light: 'Light', dark: 'Dark' });
 });

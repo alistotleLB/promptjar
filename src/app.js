@@ -228,7 +228,7 @@ function renderSide() {
     { type: 'fav', label: 'Favorites', icon: 'star', n: items.filter(p => p.fav).length },
     { type: 'recent', label: 'Recently used', icon: 'clock', n: '' },
   ];
-  /* the view buttons show no count: the page title carries it (Ali's reference design) */
+  /* the view buttons show no count: the page title carries it */
   $('#views').innerHTML = views.map(v => `<button class="nav-btn${v.type === 'all' ? ' all-view' : ''}" data-view="${v.type}" aria-current="${view.type === v.type}">${v.type === 'all' && section === 'prompts' ? svg(v.icon, true) : svg(v.icon)}<span class="label">${v.label}</span></button>`).join('');
   const perJar = new Map(); items.forEach(p => perJar.set(p.jarId, (perJar.get(p.jarId) || 0) + 1));
   $('#jars').innerHTML = jarList().map(j => {
@@ -507,6 +507,7 @@ function tryClose() {
   if (!z.hidden) return;
   const f = document.activeElement;
   discardBack = f && open.contains(f) && f.matches('input,textarea,select') ? f : preDownFocus;
+  submitting = null; /* a Save that still waits for its lookup must not answer this question by itself */
   z.hidden = false;
   z.querySelector('[data-keep]').focus();
 }
@@ -762,16 +763,116 @@ function syncPanel() {
   else { currentSite = x; fillSiteView(x); }
 }
 
+/* ---------- the jar list of a form, with "+ Create a new jar…" as its last line ----------
+ * The name is asked for right there, in place of the list, so the form stays open with everything typed in it. */
+const JAR_LISTS = { e: 'jars', g: 'repoJars', s: 'siteJars' }; /* the form's letter -> its jars */
+const freeColor = list => { const used = new Set(list.map(x => x.color)); return COLORS.find(c => !used.has(c)) || COLORS[list.length % COLORS.length]; };
+const sameName = s => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+let madeJar = null; /* { sel, at }: the second press of a double click or a double Enter must not reach the form underneath */
+function fillJars(k, chosen) {
+  const sel = $(`#${k}Jar`);
+  sel.innerHTML = lib[JAR_LISTS[k]].map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('') + '<option value="" data-new>+ Create a new jar…</option>';
+  sel.value = chosen;
+  if (!sel.value) sel.selectedIndex = 0;
+  sel.dataset.was = sel.value;
+  askJarName(k, false); $(`#${k}JarSaid`).textContent = '';
+}
+/* show the name box instead of the list, or the list again */
+function askJarName(k, on) {
+  const sel = $(`#${k}Jar`), input = $(`#${k}NewJar`);
+  $(`#${k}NewJarBox`).hidden = !on; sel.hidden = on; sel.parentElement.querySelector(`label[for="${k}Jar"]`).hidden = on;
+  jarNameMissing(k, false);
+  input.value = '';
+}
+function jarNameMissing(k, on) {
+  const input = $(`#${k}NewJar`);
+  input.closest('.field').classList.toggle('invalid', on);
+  if (on) { input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', k + 'NewJarErr'); input.focus(); }
+  else { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); }
+}
+/* make the jar whose name was typed and choose it. -> false if the name is still missing */
+function makeJar(k) {
+  if ($(`#${k}NewJarBox`).hidden) return true;
+  const input = $(`#${k}NewJar`), name = input.value.trim(), list = lib[JAR_LISTS[k]];
+  if (!name) { jarNameMissing(k, true); return false; }
+  const had = list.find(j => j.name === name) || list.find(j => sameName(j.name) === sameName(name)), j = had || { id: uid(), name, color: freeColor(list), icon: 'star' };
+  if (!had) { list.push(j); persist(); render(); }
+  fillJars(k, j.id);
+  $(`#${k}JarSaid`).textContent = had ? 'You already have a jar with this name, so it’s chosen.' : 'New jar created. You can change its color and icon in the sidebar.';
+  return true;
+}
+for (const k of Object.keys(JAR_LISTS)) {
+  const sel = $(`#${k}Jar`);
+  sel.insertAdjacentHTML('afterend', `<div class="new-jar" id="${k}NewJarBox" hidden><label for="${k}NewJar">Name of the new jar</label><div class="new-jar-row"><input id="${k}NewJar" maxlength="40" placeholder="Podcast" dir="auto" autocomplete="off"><button type="button" class="btn btn-ink" id="${k}NewJarOk">Create jar</button><button type="button" class="btn btn-ghost" id="${k}NewJarNo">Back</button></div></div><span class="err" id="${k}NewJarErr" role="alert">Give your jar a name.</span><span class="hint" id="${k}JarSaid" role="status"></span>`);
+  const done = () => { if (makeJar(k)) { madeJar = { sel, at: Date.now() }; sel.focus(); } };
+  const back = () => { submitting = null; askJarName(k, false); sel.focus(); }; /* a Save that waits for a lookup was meant for that name */
+  let byKey = false; /* an arrow key, End or Page Down in the closed list: it chooses as it goes, so the last line must be picked on purpose */
+  sel.addEventListener('keydown', e => {
+    if (!/^(Arrow|Page|End$|Home$)/.test(e.key)) return;
+    byKey = true; setTimeout(() => { byKey = false; }, 0);
+  });
+  sel.addEventListener('change', () => {
+    $(`#${k}JarSaid`).textContent = '';
+    if (byKey && 'new' in sel.selectedOptions[0].dataset) {
+      const last = sel.options.length - 2, wasLast = sel.dataset.was === sel.options[last].value;
+      sel.selectedIndex = last; sel.dataset.was = sel.value;
+      if (wasLast) try { sel.showPicker(); } catch (_) { /* it stays closed */ } /* already at the end: show the list with the last line in it */
+      return;
+    }
+    if (!('new' in sel.selectedOptions[0].dataset)) { sel.dataset.was = sel.value; return; }
+    sel.value = sel.dataset.was; /* always a real jar, whatever happens next */
+    askJarName(k, true); $(`#${k}NewJar`).focus();
+  });
+  $(`#${k}NewJarOk`).addEventListener('click', done);
+  $(`#${k}NewJarNo`).addEventListener('click', back);
+  $(`#${k}NewJar`).addEventListener('input', () => jarNameMissing(k, false));
+  $(`#${k}NewJar`).addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); }
+  });
+  $(`#${k}NewJarBox`).addEventListener('keydown', e => {
+    if (e.key === 'Escape' && e.isComposing) e.stopPropagation(); /* it ends the half-typed word, not the name */
+    else if (e.key === 'Escape' && sel.closest('.modal').querySelector('.discard-zone').hidden) { e.preventDefault(); e.stopPropagation(); back(); }
+  });
+}
+let clickedIn = null; /* the window that was open when a click began */
+for (const type of ['mousedown', 'click']) document.addEventListener(type, e => {
+  const open = document.querySelector('.overlay.open');
+  if (type === 'mousedown' && e.detail < 2) { madeJar = null; clickedIn = open; return; } /* a new click of its own */
+  /* the second half of a double click whose first half opened or closed a window, or made the jar */
+  if (e.detail > 1 && (open !== clickedIn || (madeJar && Date.now() - madeJar.at < 1000))) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const again = madeJar && e.target === madeJar.sel && Date.now() - madeJar.at < 600;
+  /* Enter held down is one press, also when the first one opened or closed a window; only text goes on with new lines */
+  if (again || (e.repeat && !e.target.matches('textarea'))) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
+/* the line under the prompt: how many blanks were understood, in the yellow of the cards; the how-to when there are none */
+const BLANK_HINT = $('#eTextHint').textContent, BLANKS_SHOWN = 12;
+let blankSnap = null;
+function showBlanks() {
+  const all = blanksOf($('#eText').value), shown = all.slice(0, BLANKS_SHOWN), snap = [all.length, ...shown].join('\n');
+  if (snap === blankSnap) return;
+  blankSnap = snap;
+  const count = all.length ? `${all.length.toLocaleString('en')} blank${all.length === 1 ? '' : 's'} found` : '', more = all.length - shown.length;
+  $('#eTextHint').innerHTML = count ? `<b>${count}:</b> ` + shown.map(b => `<span class="blank">${esc(b)}</span>`).join(' ') + (more ? ` and ${more.toLocaleString('en')} more` : '') : esc(BLANK_HINT);
+  if ($('#eTextCount').textContent !== count) $('#eTextCount').textContent = count; /* read aloud only when the number changes */
+  /* in a low window the line can lie under the buttons: bring it up while typing, as long as the text box fits above it */
+  const box = $('#eText');
+  if (document.activeElement === box && box.offsetHeight < $('#editForm').clientHeight - 180) $('#eTextHint').scrollIntoView({ block: 'nearest' });
+}
+
 /* add / edit prompt */
 function openEdit(p) {
   editing = p || null;
   $('#eTitle').textContent = p ? 'Edit prompt' : 'Add a prompt';
   $('#eSave').textContent = p ? 'Save changes' : 'Save prompt';
-  $('#eJar').innerHTML = lib.jars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
   $('#eName').value = p ? p.title : '';
   $('#eDesc').value = p ? (p.description || '') : '';
   $('#eText').value = p ? p.text : '';
-  $('#eJar').value = p ? p.jarId : (view.type === 'jar' ? view.id : lib.jars[0].id);
+  fillJars('e', p ? p.jarId : (view.type === 'jar' ? view.id : lib.jars[0].id));
+  showBlanks();
   ['#fName', '#fText'].forEach(f => $(f).classList.remove('invalid'));
   ['#eName', '#eText'].forEach(f => $(f).removeAttribute('aria-invalid'));
   openOverlay('#editOverlay', '#eName');
@@ -784,6 +885,7 @@ $('#editForm').addEventListener('submit', e => {
   $('#fText').classList.toggle('invalid', !okText); $('#eText').setAttribute('aria-invalid', !okText);
   if (!okName) { $('#eName').focus(); return; }
   if (!okText) { $('#eText').focus(); return; }
+  if (!makeJar('e')) return;
   const description = $('#eDesc').value.trim();
   if (editing) { Object.assign(editing, { title, description, text, jarId: $('#eJar').value }); persistAndSay('Changes saved'); }
   else { lib.prompts.push({ id: uid(), jarId: $('#eJar').value, title, description, text, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Prompt saved'); }
@@ -805,8 +907,7 @@ function openJar(j) {
   $('#jTitle').textContent = j ? 'Edit jar' : 'New jar';
   $('#jSave').textContent = j ? 'Save changes' : 'Create jar';
   $('#jName').value = j ? j.name : '';
-  const used = new Set(jarList().map(x => x.color));
-  const color = j ? j.color : (COLORS.find(c => !used.has(c)) || COLORS[jarList().length % COLORS.length]);
+  const color = j ? j.color : freeColor(jarList());
   const icon = j ? j.icon : 'star';
   $('#jColors').innerHTML = COLORS.map(c => `<label class="pick c-${c}"><input type="radio" name="jColor" value="${c}" ${c === color ? 'checked' : ''} aria-label="${COLOR_NAMES[c]}"><span></span></label>`).join('');
   $('#jIcons').innerHTML = JAR_ICONS.map(i => `<label class="pick icon"><input type="radio" name="jIcon" value="${i}" ${i === icon ? 'checked' : ''} aria-label="${i}"><span>${svg(i)}</span></label>`).join('');
@@ -951,15 +1052,16 @@ async function readyToSave(urlSel, waitFor) {
 }
 /* which of the title, description and note did the user type: not what was there when the form opened, nor what a lookup put in */
 function typedIn(sels, base, auto) {
-  const out = {};
+  const out = {}, jarName = $(sels.newJar).value; /* empty while the list is shown */
+  if (jarName.trim()) out.newJar = jarName;
   for (const k of ['title', 'desc', 'note']) { const v = $(sels[k]).value; if (v.trim() && v !== base[k] && v !== auto[k]) out[k] = v; }
   return out;
 }
-const G_FIELDS = { title: '#gTitle', desc: '#gDesc', note: '#gNote' }, S_FIELDS = { title: '#sTitle', desc: '#sDesc', note: '#sNote' };
+const G_FIELDS = { title: '#gTitle', desc: '#gDesc', note: '#gNote', newJar: '#gNewJar' }, S_FIELDS = { title: '#sTitle', desc: '#sDesc', note: '#sNote', newJar: '#sNewJar' };
 const readFields = sels => ({ title: $(sels.title).value, desc: $(sels.desc).value, note: $(sels.note).value });
 let gBase = {}, sBase = {}; /* the fields as they were when the form opened */
 /* put typed text into the other form (it counts as typing there too, so closing that form asks first) */
-function carryOver(sels, typed) { for (const k of Object.keys(typed)) $(sels[k]).value = typed[k]; }
+function carryOver(sels, typed) { if (typed.newJar) askJarName(sels.newJar[1], true); for (const k of Object.keys(typed)) $(sels[k]).value = typed[k]; }
 /* leave a form for something else: ask first if there is typing in it (the pasted link alone doesn't count) */
 function leaveForm(typed, then) {
   if (!Object.keys(typed).length) { closeOverlays(); then(); return; }
@@ -1051,12 +1153,11 @@ function openGitEdit(r, link, typed) {
   editingRepo = r || null;
   $('#gTitleHead').textContent = r ? 'Edit git' : 'Add a git';
   $('#gSave').textContent = r ? 'Save changes' : 'Save git';
-  $('#gJar').innerHTML = lib.repoJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
   $('#gUrl').value = r ? repoUrl(r.owner, r.repo) : (link || '');
   $('#gTitle').value = r ? r.title : '';
   $('#gDesc').value = r ? r.description : '';
   $('#gNote').value = r ? r.note : '';
-  $('#gJar').value = r ? r.jarId : (isGits() && view.type === 'jar' ? view.id : lib.repoJars[0].id);
+  fillJars('g', r ? r.jarId : (isGits() && view.type === 'jar' ? view.id : lib.repoJars[0].id));
   gFound = r ? { asked: { owner: r.owner, repo: r.repo }, owner: r.owner, repo: r.repo, stars: r.stars, language: r.language, pushedAt: r.pushedAt } : null;
   /* a title that is still the repo's own name changes along with the link; anything else is asked about (gMove) */
   gAuto = { title: r && r.title === r.repo ? r.title : null, desc: null }; setGMove(null); gBase = readFields(G_FIELDS);
@@ -1113,6 +1214,7 @@ $('#gitForm').addEventListener('submit', async e => {
   $('#fgTitle').classList.toggle('invalid', !title); $('#gTitle').setAttribute('aria-invalid', !title);
   if (!title) { $('#gTitle').focus(); return; }
   if (showDup($('#gUrl').value)) { $('#gDupOpen').focus(); return; }
+  if (!makeJar('g')) return;
   const info = foundFor(p) || { owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 };
   const fields = { owner: info.owner, repo: info.repo, title, description: $('#gDesc').value.trim(), note: $('#gNote').value.trim(), jarId: $('#gJar').value, stars: info.stars, language: info.language, pushedAt: info.pushedAt };
   if (editingRepo) { Object.assign(editingRepo, fields); persistAndSay('Changes saved'); }
@@ -1187,12 +1289,11 @@ function openSiteEdit(s, link, typed) {
   editingSite = s || null;
   $('#sTitleHead').textContent = s ? 'Edit website' : 'Add a website';
   $('#sSave').textContent = s ? 'Save changes' : 'Save website';
-  $('#sJar').innerHTML = lib.siteJars.map(j => `<option value="${esc(j.id)}">${esc(j.name)}</option>`).join('');
   $('#sUrl').value = s ? s.url : (link || '');
   $('#sTitle').value = s ? s.title : '';
   $('#sDesc').value = s ? s.description : '';
   $('#sNote').value = s ? s.note : '';
-  $('#sJar').value = s ? s.jarId : (isSites() && view.type === 'jar' ? view.id : lib.siteJars[0].id);
+  fillJars('s', s ? s.jarId : (isSites() && view.type === 'jar' ? view.id : lib.siteJars[0].id));
   sFound = s ? { url: s.url, icon: s.icon, image: s.image } : null;
   sOpen = { icon: s ? s.icon : '', image: s ? s.image : '' };
   sAuto = { title: null, desc: null }; sAgainInfo = null; setSMove(null); sBase = readFields(S_FIELDS);
@@ -1231,7 +1332,7 @@ function siteLookup(again) {
       sFound = { url, icon: i.icon || old.icon || '', image: i.image || old.image || '', got: !i.empty };
       if (again && !i.empty) {
         const t = $('#sTitle').value.trim(), d = $('#sDesc').value.trim();
-        if ((t && t !== i.title) || (d && i.description && d !== i.description)) { sAgainInfo = i; $('#sAgainText').textContent = 'New details found. Replace your title and description with them?'; $('#sAgainUse').textContent = 'Replace'; $('#sAgainZone').hidden = false; $('#sAgainUse').focus(); }
+        if ((t && t !== i.title) || (d && i.description && d !== i.description)) { sAgainInfo = i; $('#sAgainText').textContent = 'New details found. Replace your title and description with them?'; $('#sAgainUse').textContent = 'Replace'; $('#sAgainZone').hidden = false; if (document.activeElement === $('#sAgain')) $('#sAgainUse').focus(); /* whoever went on with something else keeps the cursor */ }
         else { $('#sTitle').value = i.title || t; $('#sDesc').value = i.description || d; }
       } else if (!again) { sFillAuto('#sTitle', 'title', i.title); sFillAuto('#sDesc', 'desc', i.description); }
       if (moved) setSMove(moveQuestion(S_FIELDS, sBase, { title: i.title || siteDomain(url), desc: i.description }, !i.empty));
@@ -1258,6 +1359,7 @@ $('#siteForm').addEventListener('submit', async e => {
   $('#fsTitle').classList.toggle('invalid', !title); $('#sTitle').setAttribute('aria-invalid', !title);
   if (!title) { $('#sTitle').focus(); return; }
   if (showSiteDup(url)) { $('#sDupOpen').focus(); return; }
+  if (!makeJar('s')) return;
   const pics = sFound && isSameSite(sFound.url, url) ? sFound : { icon: '', image: '' };
   const fields = { url, title, description: $('#sDesc').value.trim(), note: $('#sNote').value.trim(), jarId: $('#sJar').value, icon: pics.icon || '', image: pics.image || '', needsInfo: false };
   if (editingSite && isSameSite(editingSite.url, url) && !pics.got) {
@@ -1374,8 +1476,7 @@ $('#iGo').addEventListener('click', () => {
       let j = dest !== 'new' && lib.siteJars.find(x => x.id === dest);
       if (!j) j = lib.siteJars.find(x => x.name.toLowerCase() === iFolders[i].name.toLowerCase());
       if (!j) {
-        const used = new Set(lib.siteJars.map(x => x.color));
-        j = { id: uid(), name: iFolders[i].name, color: COLORS.find(c => !used.has(c)) || COLORS[lib.siteJars.length % COLORS.length], icon: 'star' };
+        j = { id: uid(), name: iFolders[i].name, color: freeColor(lib.siteJars), icon: 'star' };
         lib.siteJars.push(j); made.push(j);
       }
       jarFor.set(i, j.id);
@@ -1446,16 +1547,17 @@ $('#fillPause').addEventListener('click', () => {
   if ($('#fillPause').dataset.again) { for (const s of lib.sites) delete s.infoTries; fillTried.clear(); fillPaused = false; persistLater(); render(); runFillQueue(); return; }
   fillPaused = !fillPaused; updateFillStatus(); if (!fillPaused) runFillQueue(); });
 
-/* ---------- the one Add button ---------- */
+/* ---------- adding: the big button opens the form of the section on screen, the arrow beside it (or Ctrl+N) the list ---------- */
 let copiedLink = null, menuToken = 0;
+const addKind = () => ({ prompts: 'prompt', gits: 'git', sites: 'site' }[section]);
 const addMenuOpen = () => !$('#addMenu').hidden;
 const menuItems = () => $$('#addMenu [role=menuitem]').filter(b => !b.hidden);
 async function openAddMenu() {
   if (addMenuOpen()) return;
   const token = ++menuToken;
   copiedLink = null; $('#addCopied').hidden = true;
-  $('#addMenu').hidden = false; $('#addBtn').setAttribute('aria-expanded', 'true');
-  const cur = { prompts: 'prompt', gits: 'git', sites: 'site' }[section];
+  $('#addMenu').hidden = false; $('#addMore').setAttribute('aria-expanded', 'true');
+  const cur = addKind();
   $(`#addMenu [data-add="${cur}"]`).focus();
   /* a link on the clipboard is offered on top (it never replaces 1/2/3) */
   let link = null;
@@ -1470,12 +1572,12 @@ async function openAddMenu() {
 function closeAddMenu(focusBtn) {
   menuToken++;
   if (!addMenuOpen()) return;
-  $('#addMenu').hidden = true; $('#addBtn').setAttribute('aria-expanded', 'false');
-  if (focusBtn) $('#addBtn').focus();
+  $('#addMenu').hidden = true; $('#addMore').setAttribute('aria-expanded', 'false');
+  if (focusBtn) $('#addMore').focus();
 }
 function pickAdd(kind) {
   const link = copiedLink;
-  closeAddMenu(false);
+  closeAddMenu(true); /* a form opened from the list gives the focus back to the arrow */
   if (kind === 'prompt') { setSection('prompts'); openEdit(null); }
   else if (kind === 'git') { setSection('gits'); openGitEdit(null); }
   else if (kind === 'site') { setSection('sites'); openSiteEdit(null); }
@@ -1529,7 +1631,8 @@ $('#sortSel').addEventListener('change', () => { sort = $('#sortSel').value === 
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const t = e.target;
-  if (t.closest('#addBtn')) { if (addMenuOpen()) closeAddMenu(true); else openAddMenu(); return; }
+  if (t.closest('#addBtn')) { closeAddMenu(false); $('#addBtn').focus(); pickAdd(addKind()); return; }
+  if (t.closest('#addMore')) { if (addMenuOpen()) closeAddMenu(true); else openAddMenu(); return; }
   const ad = t.closest('[data-add]'); if (ad) { pickAdd(ad.dataset.add); return; }
   if (t.closest('#addCopied')) { pickAdd('copied'); return; }
   if (addMenuOpen() && !t.closest('#addMenu')) closeAddMenu(false);
@@ -1599,7 +1702,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') renderMain();
   if (t.dataset && t.dataset.blank !== undefined) updatePreview();
   if (t.id === 'eName') { $('#fName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
-  if (t.id === 'eText') { $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); if (t.value.length >= t.maxLength) toast('That’s as long as a prompt can be (' + t.maxLength.toLocaleString('en') + ' characters). Anything after that was left out.', true); }
+  if (t.id === 'eText') { showBlanks(); $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); if (t.value.length >= t.maxLength) toast('That’s as long as a prompt can be (' + t.maxLength.toLocaleString('en') + ' characters). Anything after that was left out.', true); }
   if (t.id === 'jName') { $('#fJarName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
   if (t.id === 'gDesc' || t.id === 'sDesc') { if (t.value) emptied.delete(t.id); else emptied.add(t.id); }
   /* a question about the details of the previous link is over */
@@ -1674,7 +1777,7 @@ api.onMenu(cmd => {
 const TOUR = [
   { at: '.section-switch', text: 'Switch between your prompts, GitHub projects (gits) and websites here.' },
   { at: '.jars-block', text: 'Jars are your folders: click one to see what’s inside, or make a new one with the plus.' },
-  { at: '#addBtn', text: 'Add a prompt, a git or a website with this button, or press Ctrl+N.' },
+  { at: '.split', text: 'Start a new prompt here. The arrow beside it, or Ctrl+N, also adds a git, a website or a link you copied.' },
   { at: '.search', text: 'Search finds anything you saved, in every section. Press Ctrl+K to jump here.' },
   { at: '#grid .card .cbtn', text: 'Copy a prompt from its card, or click the card to see all of it. Words in {curly brackets} are blanks you fill in before it’s copied.' },
 ];

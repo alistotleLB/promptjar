@@ -32,7 +32,7 @@
 
 1. Click the orange **Download for Windows** button above. The file `PromptJar-Setup.exe` is saved to your Downloads folder.
 2. Open that file (double-click it in Downloads, or click it at the bottom or top of your browser).
-3. If Windows shows **"Windows protected your PC"**, click **More info**, then **Run anyway**. (PromptJar is safe; it just isn't signed yet.)
+3. If Windows shows **"Windows protected your PC"**, click **More info**, then **Run anyway**. (PromptJar is safe; it just isn't signed.)
 4. Click **Next** through the installer and finish with **Open PromptJar**. Next time, start it from the Start menu or the desktop icon.
 
 <p align="center">
@@ -51,14 +51,14 @@ It was made by a TV producer who writes prompts all day and was tired of hunting
 
 ## What you can do
 
-- **Fill in the blanks, then copy.** Write `{topic}` or `{client}` in a prompt. When you copy it, PromptJar asks for each blank and pastes in your words.
-- **Keep it tidy in jars.** Colored jars with icons for video, writing, research, or whatever you like. Star your favorites, and see what you used last.
+- **Fill in the blanks, then copy.** Write `{topic}` or `{client}` in a prompt. PromptJar shows the blanks it found while you type. When you copy the prompt, it asks for each blank and pastes in your words.
+- **Keep it tidy in jars.** Colored jars with icons for video, writing, research, or whatever you like, also made while you save something. Star your favorites, and see what you used last.
 - **Save GitHub repos in seconds.** Paste a repo link and the name, description, stars, language and last update appear. Open it, copy the link, or copy the `git clone` command.
 - **Save websites with a picture.** Paste any link and get the title, description, site icon and preview picture. Add your own note.
 - **Bring in your bookmarks.** Import folders from Chrome or Edge. They become jars, and the details fill in quietly in the background.
 - **See it all at a glance.** Click a card and the whole prompt opens in a side panel next to your library. Prefer rows? Switch to the compact list.
-- **Search everything at once.** One search box looks through prompts, repos and websites together. Press Enter to open the first result.
-- **Add anything from one button.** Press `Ctrl+N` for a prompt, git or website. Copied a link? PromptJar offers to save it straight away.
+- **Search everything at once.** One search box looks through prompts, repos and websites together. Press Enter to jump to the first result.
+- **Add anything in a moment.** **New prompt** opens the writing window at once. The arrow beside it, or `Ctrl+N`, adds a git or a website too. Copied a link? PromptJar offers to save it straight away.
 - **Light or dark.** Pick a theme, or let PromptJar follow Windows.
 - **Never lose a prompt.** Every save keeps the previous version, a copy is kept each day for two weeks, and **Back up** puts your whole library in one file.
 - **Always up to date.** New versions download in the background, and PromptJar shows you what's new before and after you update.
@@ -75,7 +75,7 @@ It was made by a TV producer who writes prompts all day and was tired of hunting
     <td width="50%"><img src="docs/img/05-one-search.png" alt="One search showing matching prompts and repos together"><br><sub><b>One search.</b> Prompts, repos and sites in one place.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/img/06-add-anything.png" alt="The Add menu: Prompt, Git or Website"><br><sub><b>One Add button.</b> Prompt, git or website: keys 1, 2, 3.</sub></td>
+    <td width="50%"><img src="docs/img/06-add-anything.png" alt="The list behind the arrow: Prompt, Git or Website"><br><sub><b>Add anything.</b> Prompt, git or website: keys 1, 2, 3.</sub></td>
     <td width="50%"><img src="docs/img/07-dark-mode.png" alt="PromptJar in dark mode"><br><sub><b>Dark mode.</b> Or follow Windows.</sub></td>
   </tr>
 </table>
@@ -89,15 +89,15 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 | The app, installed like normal | [`PromptJar-Setup.exe`](https://github.com/alistotleLB/promptjar/releases/latest/download/PromptJar-Setup.exe) | Start menu entry, updates itself |
 | The app, no install | `PromptJar-<version>-portable.exe` | Run it from anywhere. It doesn't update itself, but tells you when a new version is out |
 
-> **Windows says "Windows protected your PC".** PromptJar isn't code-signed yet, so SmartScreen warns about any new app. Click **More info**, then **Run anyway**. All the source code is in this repository.
+> **Windows says "Windows protected your PC".** PromptJar isn't code-signed, so SmartScreen warns about it. Click **More info**, then **Run anyway**. All the source code is in this repository.
 
 ## Quick start
 
 1. **Install and open PromptJar.** It starts with a few example prompts in five jars, so you can try it right away.
-2. **Copy a prompt.** Click **Fill in and copy** on a card, fill in the blanks, and paste it into ChatGPT, Claude or any AI tool.
-3. **Add your own.** Press `Ctrl+N` (or the orange **Add** button) and choose Prompt. Put words in `{curly brackets}` to make blanks.
-4. **Save a repo or a website.** Switch to **Gits** or **Websites** at the top left and paste a link. The details fill in by themselves.
-5. **Make it yours.** Click **New jar** to add a jar, pick its color and icon, and right-click any card to move it.
+2. **Copy a prompt.** Click the copy button on a card (two overlapping sheets), fill in the blanks, and paste it into ChatGPT, Claude or any AI tool.
+3. **Add your own.** Click the orange **New prompt** button. Put words in `{curly brackets}` to make blanks.
+4. **Save a repo or a website.** Switch to **Gits** or **Websites** at the top left, click **New git** or **New website**, and paste a link. The details fill in by themselves.
+5. **Make it yours.** Click the **+** beside **Your jars** to add a jar, pick its color and icon, and right-click any card to move it.
 
 ## Private by design
 
@@ -114,9 +114,9 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 
 **Do I need an account or internet?** No account, ever. Prompts work fully offline; looking up repos and websites needs internet.
 
-**Can I move my library to another computer?** Yes. Click **Back up**, then **Restore** on the other computer. Website pictures come along.
+**Can I move my library to another computer?** Yes. Click **Data**, then **Back up**. On the other computer, choose **Check or restore**: it shows how many prompts, gits and websites are in the backup before it replaces anything. Website pictures come along.
 
-**Mac or Linux?** Windows only for now.
+**Mac or Linux?** Windows only.
 
 **Something broke, or you have an idea?** Please [open an issue](https://github.com/alistotleLB/promptjar/issues). Say what you did and what happened.
 

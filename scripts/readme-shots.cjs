@@ -89,7 +89,7 @@ const SHOTS = [
   ['03', 'gits', async p => { await section(p, 'gits'); }],
   ['04', 'websites', async p => { await section(p, 'sites'); await p.waitForFunction(() => [...document.images].every(i => i.complete)); }],
   ['05', 'one-search', async p => { await p.fill('#q', 'video'); }],
-  ['06', 'add-anything', async p => { await p.click('#addBtn'); await p.waitForSelector('#addMenu:not([hidden])'); }],
+  ['06', 'add-anything', async p => { await p.click('#addMore'); await p.waitForSelector('#addMenu:not([hidden])'); }],
   ['07', 'dark-mode', async p => { await p.emulateMedia({ colorScheme: 'dark' }); await section(p, 'sites'); await p.waitForFunction(() => [...document.images].every(i => i.complete)); }],
 ];
 

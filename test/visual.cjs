@@ -85,6 +85,10 @@ const gone = i => ({ id: 's' + i, url: 'http://127.0.0.1:9/' + i, title: ['Title
 const failedSites = () => ({ ...require('../electron/store.cjs').defaultLibrary(), sites: [gone(0), gone(1), { id: 'ok', url: 'https://colours.example/', title: 'Colour palettes', description: 'Palettes from famous films, with the codes.', jarId: 's-tools', created: 3 }] });
 const notFilled = async a => { await a.page.click('[data-section="sites"]'); await a.page.waitForFunction(() => /Couldn’t get the details/.test(document.querySelector('#fillText').textContent), null, { timeout: 15000 }); };
 
+/* a prompt half written, and its jar list asking for a new name */
+const newJar = async a => { await a.page.click('#addBtn'); await a.page.fill('#eName', 'Weekly teasers'); await a.page.fill('#eText', 'Write three short teasers for the episode about {the subject}, for {the channel}.'); await a.page.selectOption('#eJar', { label: '+ Create a new jar…' }); await a.page.fill('#eNewJar', 'Night Trains'); };
+const copiedInPanel = async a => { await a.page.click('[data-open="starter-1"]'); await a.page.fill('#b0', 'sleeper trains'); await a.page.fill('#b1', 'subscribe'); await a.page.click('#vCopy'); await a.page.waitForSelector('#toast.show'); };
+
 const SCREENS = [
   ['42', 'about-auto-check', { env: { PROMPTJAR_TEST_UPDATE: JSON.stringify({ autoDelay: 600000 }) } }, about],
   ['43', 'about-auto-check-off-dark', { dark: true, settings: { lastVersion: require('../package.json').version, autoUpdate: false }, env: { PROMPTJAR_TEST_UPDATE: JSON.stringify({ autoDelay: 600000 }) } }, about],
@@ -93,9 +97,21 @@ const SCREENS = [
   ['38', 'websites-not-filled', { library: failedSites(), env: { PROMPTJAR_ALLOW_LOCAL_SITES: '1' } }, notFilled],
   ['39', 'websites-not-filled-dark', { dark: true, library: failedSites(), env: { PROMPTJAR_ALLOW_LOCAL_SITES: '1' } }, notFilled],
   ['40', 'install-failed', { settings: { lastVersion: require('../package.json').version, installing: '9.9.0' } }, async a => a.page.waitForFunction(() => /didn’t install/.test((document.querySelector('#dlgOverlay.open #dlgTitle') || {}).textContent || ''))],
-  ['41', 'link-too-long-dark', { dark: true }, async a => { await a.page.click('#addBtn'); await a.page.click('[data-add="site"]'); await a.page.fill('#sUrl', 'https://a.example/?q=' + 'x'.repeat(2100)); await a.page.waitForSelector('#sLookup.warn'); }],
+  ['41', 'link-too-long-dark', { dark: true }, async a => { await a.page.click('#addMore'); await a.page.click('[data-add="site"]'); await a.page.fill('#sUrl', 'https://a.example/?q=' + 'x'.repeat(2100)); await a.page.waitForSelector('#sLookup.warn'); }],
   ['44', 'git-new-link', { library: gitLibrary() }, async a => { await a.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('pj:repo-info'); ipcMain.handle('pj:repo-info', async () => ({ ok: true, info: { owner: 'example', repo: 'subtitle-kit', title: 'subtitle-kit', description: 'Make and fix subtitles in one place.', stars: 1200, language: 'Python', pushedAt: 0 } })); }); await a.page.click('[data-section="gits"]'); await a.page.click('[data-ropen]'); await a.page.click('#gvEdit'); await a.page.fill('#gUrl', 'https://github.com/example/subtitle-kit'); await a.page.waitForSelector('#gMoveZone:not([hidden])'); }],
   ['45', 'git-new-link-dark', { dark: true, library: gitLibrary() }, async a => { await a.app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('pj:repo-info'); ipcMain.handle('pj:repo-info', async () => ({ ok: true, info: { owner: 'example', repo: 'subtitle-kit', title: 'subtitle-kit', description: 'Make and fix subtitles in one place.', stars: 1200, language: 'Python', pushedAt: 0 } })); }); await a.page.click('[data-section="gits"]'); await a.page.click('[data-ropen]'); await a.page.click('#gvEdit'); await a.page.fill('#gUrl', 'https://github.com/example/subtitle-kit'); await a.page.waitForSelector('#gMoveZone:not([hidden])'); }],
+  ['46', 'form-new-jar', {}, newJar],
+  ['47', 'form-new-jar-dark-small', { dark: true, size: [900, 600] }, newJar],
+  ['48', 'form-jar-made', {}, async a => { await newJar(a); await a.page.click('#eNewJarOk'); }],
+  ['49', 'form-many-blanks-dark', { dark: true }, async a => { await a.page.click('#addBtn'); await a.page.fill('#eName', 'Weekly teasers'); await a.page.fill('#eText', Array.from({ length: 15 }, (_, i) => '{' + ['the subject', 'the channel', 'قناة', 'a rather long name for one single blank'][i % 4] + (i > 3 ? ' ' + i : '') + '}').join(', ')); }],
+  ['50', 'add-list', {}, async a => { await a.app.evaluate(() => { global.__clip = 'https://github.com/openai/whisper'; }); await a.page.click('#addMore'); await a.page.waitForSelector('#addCopied:not([hidden])'); }],
+  ['51', 'add-list-dark-small', { dark: true, size: [900, 600] }, async a => { await a.page.keyboard.press('Control+n'); }],
+  ['52', 'copied-beside-panel', {}, copiedInPanel],
+  ['53', 'copied-beside-panel-dark-small', { dark: true, size: [900, 600] }, copiedInPanel],
+  ['58', 'blanks-small', { size: [900, 600] }, async a => { await a.page.click('#addBtn'); await a.page.fill('#eName', 'Weekly teasers'); await a.page.click('#eText'); await a.page.keyboard.type('Three teasers about {the subject}, for {the channel}.'); }],
+  ['54', 'data-menu', {}, async a => { await a.page.click('#dataBtn'); }],
+  ['55', 'form-new-jar-website-dark', { dark: true }, async a => { await a.page.click('[data-section="sites"]'); await a.page.click('#addBtn'); await a.page.selectOption('#sJar', { label: '+ Create a new jar…' }); await a.page.click('#sNewJarOk'); }],
+  ['56', 'tour-add', {}, async a => { await menuClick(a, 'tour'); await a.page.click('#tourNext'); await a.page.click('#tourNext'); }],
   ['01', 'main', {}, async () => {}],
   ['02', 'about', {}, about],
   ['03', 'about-licences', {}, async a => { await about(a); await a.page.click('[data-dlg-lic]'); }],

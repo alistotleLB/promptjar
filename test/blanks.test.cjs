@@ -38,7 +38,7 @@ test('real blanks still count, also inside JSON and next to other braces', () =>
   assert.deepEqual(blanksOf('{"text":"{topic}","n":{count}} {a}{b}'), ['topic', 'count', 'a', 'b']);
   assert.deepEqual(blanksOf('{{half} and {other}}'), ['half', 'other']);
   assert.deepEqual(blanksOf('{"quoted name"} {a:b}'), ['"quoted name"', 'a:b']);
-  assert.equal(fillBlanks('{{name}} is {name}', { name: 'Ali' }), '{{name}} is Ali');
+  assert.equal(fillBlanks('{{name}} is {name}', { name: 'Sam' }), '{{name}} is Sam');
 });
 
 test('thousands of blanks stay quick', () => {

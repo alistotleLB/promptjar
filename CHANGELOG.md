@@ -3,6 +3,14 @@
 PromptJar shows the items of each version in its own "What's new" window, so keep them short:
 at most 5 per version, each `Name: what it does for you`.
 
+## 0.6.0 - 2027-01-02
+
+- Faster start: New prompt opens the writing window at once. The arrow beside it adds everything else.
+- New jar while you save: choose “Create a new jar” at the end of the jar list, and keep what you typed.
+- Blanks as you type: see which {blanks} PromptJar found before you save.
+- Check a backup: “Check or restore” shows how many prompts, gits and websites it holds before anything is replaced.
+- Free buttons: “Copied to your clipboard” no longer covers Copy and Edit.
+
 ## 0.5.4 - 2026-12-28
 
 - Clearer updates: a small window shows that PromptJar is installing and opens again by itself.

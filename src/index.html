@@ -35,7 +35,7 @@
           <button class="small-btn" id="dataBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="dataMenu">Data<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <div class="pop-menu data-menu" id="dataMenu" role="menu" aria-label="Data" hidden>
             <button role="menuitem" id="backupBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg><span><b>Back up</b><small>Save a copy of everything to a file</small></span></button>
-            <button role="menuitem" id="restoreBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></svg><span><b>Restore</b><small>Replace your library with a backup</small></span></button>
+            <button role="menuitem" id="restoreBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 19h14"/></svg><span><b>Check or restore</b><small>See what is in a backup before replacing anything</small></span></button>
             <button role="menuitem" id="folderBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span><b>Show the folder</b><small>Where PromptJar keeps your files</small></span></button>
           </div>
         </div>
@@ -55,7 +55,7 @@
         <span class="kbd" aria-hidden="true">Ctrl K</span>
       </label>
       <div class="add-wrap">
-        <button class="btn btn-orange btn-big" id="addBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="addLabel">New prompt</span></button>
+        <div class="split"><button class="btn btn-orange btn-big" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="addLabel">New prompt</span></button><button class="btn btn-orange btn-big" id="addMore" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu" aria-label="Choose what to add" title="Choose what to add (Ctrl+N)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
         <div class="pop-menu add-menu" id="addMenu" role="menu" aria-label="Add" hidden>
           <button role="menuitem" class="add-copied" id="addCopied" hidden><span class="add-key" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><span><b>Use copied link</b><small id="addCopiedText"></small></span></button>
           <button role="menuitem" data-add="prompt"><span class="add-key" aria-hidden="true">1</span><span><b>Prompt</b><small>Text you copy into an AI</small></span></button>
@@ -176,7 +176,7 @@
       <div class="field" id="fName"><label for="eName">Name</label><input id="eName" maxlength="120" placeholder="YouTube script outline" aria-describedby="eNameErr"><span class="err" id="eNameErr">Give your prompt a name.</span></div>
       <div class="field"><label for="eDesc">Description <span class="optional">(optional)</span></label><textarea id="eDesc" class="short" maxlength="300" placeholder="What it’s for, or when you use it" aria-describedby="eDescHint"></textarea><span class="hint" id="eDescHint">Shown under the name when you open the prompt.</span></div>
       <div class="field"><label for="eJar">Jar</label><select id="eJar"></select></div>
-      <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="200000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><span class="err" id="eTextErr">Write the prompt text.</span></div>
+      <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="200000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><span class="sr-only" id="eTextCount" role="status"></span><span class="err" id="eTextErr">Write the prompt text.</span></div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>

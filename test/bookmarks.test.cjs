@@ -13,7 +13,7 @@ function fakeLocalAppData() {
   const chrome = path.join(root, 'Google', 'Chrome', 'User Data');
   fs.mkdirSync(path.join(chrome, 'Default'), { recursive: true });
   fs.mkdirSync(path.join(chrome, 'Profile 2'), { recursive: true });
-  fs.writeFileSync(path.join(chrome, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Ali' }, 'Profile 2': { name: 'Work' } } } }));
+  fs.writeFileSync(path.join(chrome, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Sam' }, 'Profile 2': { name: 'Work' } } } }));
   fs.writeFileSync(path.join(chrome, 'Default', 'Bookmarks'), JSON.stringify({ roots: {
     bookmark_bar: folder('Bookmarks bar', [
       url('Example', 'https://example.com/'),
@@ -33,7 +33,7 @@ function fakeLocalAppData() {
 test('finds Chrome and Edge profiles with their names', () => {
   const root = fakeLocalAppData();
   const p = findProfiles(root);
-  assert.deepEqual(p.map(x => x.label), ['Chrome - Ali (Default)', 'Chrome - Work (Profile 2)', 'Edge (Default)']);
+  assert.deepEqual(p.map(x => x.label), ['Chrome - Sam (Default)', 'Chrome - Work (Profile 2)', 'Edge (Default)']);
   assert.ok(p.every(x => x.id && x.file.endsWith('Bookmarks')));
 });
 

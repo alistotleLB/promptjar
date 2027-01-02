@@ -292,9 +292,11 @@ input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1}
 .panel-foot .btn-orange{flex:1.4}
 /* a narrow window: the panel slides over the cards instead of squeezing them */
 @media (max-width:1180px){
+  :root{--panel-w:min(420px,calc(100vw - var(--side-w)))}
   .app.has-panel{grid-template-columns:var(--side-w) minmax(0,1fr)}
-  .side-panel{position:fixed;top:0;right:0;bottom:0;width:min(420px,calc(100vw - var(--side-w)));z-index:10;box-shadow:-18px 0 40px var(--shadow-pop)}
+  .side-panel{position:fixed;top:0;right:0;bottom:0;width:var(--panel-w);z-index:10;box-shadow:-18px 0 40px var(--shadow-pop)}
   .app:not(.has-panel) .topbar,.app.has-panel .topbar{padding-right:132px}
+  body:has(#tourOverlay.open) .side-panel{display:none} /* it would lie over what the tour points at */
 }
 
 /* ---------- dialogs ---------- */
@@ -322,6 +324,12 @@ input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1}
 .field input,.field select,.field textarea{background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:11px 14px;font-size:16px;width:100%}
 .field textarea{min-height:170px;resize:vertical;line-height:1.6}
 .field .hint{font-size:13px;color:var(--muted)}
+.field .hint:empty{margin-top:-6px} /* no gap for an empty line; it stays there, so screen readers hear its first words */
+#eTextHint{scroll-margin-bottom:96px}
+.field .hint .blank{font-size:13px;margin:1px 0;overflow-wrap:anywhere}
+.new-jar{display:grid;gap:6px}
+.new-jar-row{display:flex;gap:12px}
+.new-jar-row input{flex:1;min-width:0}
 .field .err{font-size:13px;color:var(--danger);font-weight:600;display:none}
 .field.invalid .err{display:block}
 .field.invalid input,.field.invalid textarea{border-color:var(--danger)}
@@ -352,7 +360,12 @@ select{cursor:pointer}
 .inline-link{border:0;background:none;padding:0;font-weight:700;text-decoration:underline;color:inherit}
 .inline-link:hover{color:var(--link-hover)}
 
-.toast{position:fixed;right:24px;bottom:24px;transform:translateY(140px);background:var(--solid);color:var(--on-solid);padding:12px 20px;border-radius:var(--r-pill);font-weight:600;display:flex;gap:8px;align-items:center;transition:transform .25s cubic-bezier(.3,1.4,.5,1);z-index:30;max-width:calc(100vw - 40px)}
+.toast{position:fixed;right:24px;bottom:24px;transform:translateY(calc(100% + 34px));background:var(--solid);color:var(--on-solid);padding:12px 20px;border-radius:24px;font-weight:600;display:flex;gap:8px;align-items:center;transition:transform .25s cubic-bezier(.3,1.4,.5,1);z-index:30;max-width:calc(100vw - 40px);overflow-wrap:anywhere;pointer-events:none}
+#toastText{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:12;overflow:hidden}
+/* with a panel open: beside it, over the cards, so its buttons stay free (not while a dialog covers everything) */
+.app.has-panel:not([inert]) ~ .toast{right:calc(var(--panel-w) + 16px);max-width:calc(100vw - var(--side-w) - var(--panel-w) - 32px)}
+/* zoomed in, nothing is left beside the panel: above its buttons then */
+@media (max-width:899px){.app.has-panel:not([inert]) ~ .toast{right:16px;bottom:104px;max-width:max(200px,calc(var(--panel-w) - 32px))}.app.has-panel:not([inert]) ~ .toast:not(.show){transform:translateY(calc(100% + 114px))}}
 .toast.show{transform:translateY(0)}
 .toast svg{width:18px;height:18px;flex:none;color:var(--toast-ok)}
 .toast .t-err{display:none;width:20px;height:20px;color:var(--toast-err)}
@@ -365,6 +378,10 @@ select{cursor:pointer}
 /* ---------- small menus: Add (top) and Data (sidebar footer) ---------- */
 .add-wrap{position:relative;margin-left:auto}
 .pop-menu{position:absolute;z-index:15;background:var(--modal-bg);border:1.5px solid var(--card-line);border-radius:var(--r-lg);box-shadow:0 18px 44px var(--shadow-pop);padding:8px;width:280px;display:grid;gap:2px}
+.split{display:flex;gap:2px}
+.split .btn:first-child{border-radius:12px 0 0 12px}
+.split .btn:last-child{border-radius:0 12px 12px 0;padding:10px 13px}
+.split .btn:focus-visible{position:relative;z-index:1}
 .add-menu{right:0;top:calc(100% + 10px)}
 .data-menu{left:0;bottom:calc(100% + 10px);width:236px}
 .pop-menu button{display:flex;align-items:center;gap:12px;border:0;background:none;border-radius:10px;padding:9px 10px;text-align:left;width:100%}

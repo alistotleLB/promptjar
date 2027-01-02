@@ -1,9 +1,9 @@
 /* How windows open in test runs only. A packaged build ignores both switches, and without them every call below does
  * exactly what the app does for real (show, focus). Same recipe as ShotRef.
  *
- * Behind (PROMPTJAR_TEST_BEHIND=1, set by the test scripts; Ali's rule, 2026-12-16): real, visible windows at their real
- * place and size, opened behind all of the owner's windows without taking focus, so he can keep working. A window is
- * shown see-through and inactive, sent to the bottom of the stack (~/.claude/bin/send-to-back.ps1, without that
+ * Behind (PROMPTJAR_TEST_BEHIND=1, set by the test scripts): real, visible windows at their real
+ * place and size, opened behind all other windows without taking focus, so the computer stays usable. A window is
+ * shown see-through and inactive, sent to the bottom of the stack (by a small helper script; without that
  * script it stays see-through), then made opaque. Chromium's occlusion tracking and background throttling are off, so a covered
  * window keeps drawing (requestAnimationFrame) as if it were in view.
  *

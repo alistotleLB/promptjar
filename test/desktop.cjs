@@ -87,10 +87,10 @@ async function closeNormally(app) {
   assert.ok(await gone, 'PromptJar is still running after its window was closed');
 }
 const readLib = f => JSON.parse(fs.readFileSync(f, 'utf8'));
-const waitSaved = async (file, test) => { for (let i = 0; i < 40; i++) { try { if (test(readLib(file))) return; } catch (e) { /* mid-write */ } await sleep(100); } throw new Error('save did not land'); };
+const waitSaved = async (file, test, tries = 40) => { for (let i = 0; i < tries; i++) { try { if (test(readLib(file))) return; } catch (e) { /* mid-write */ } await sleep(100); } throw new Error('save did not land'); };
 
-/* the one Add button: open its menu, pick prompt / git / site */
-const pick = async (page, kind) => { await page.click('#addBtn'); await page.click('[data-add="' + kind + '"]'); };
+/* the arrow beside the big add button: open its list, pick prompt / git / site */
+const pick = async (page, kind) => { await page.click('#addMore'); await page.click('[data-add="' + kind + '"]'); };
 
 const tests = [];
 const t = (name, fn) => tests.push({ name, fn });
@@ -758,7 +758,7 @@ async function fakeBookmarks() {
   const dir = path.join(tmp, 'appdata' + (++n));
   const prof = path.join(dir, 'Google', 'Chrome', 'User Data', 'Default');
   fs.mkdirSync(prof, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'Google', 'Chrome', 'User Data', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Ali' } } } }));
+  fs.writeFileSync(path.join(dir, 'Google', 'Chrome', 'User Data', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Sam' } } } }));
   const u = (name, url) => ({ type: 'url', name, url });
   fs.writeFileSync(path.join(prof, 'Bookmarks'), JSON.stringify({ roots: {
     bookmark_bar: { type: 'folder', name: 'Bookmarks bar', children: [u('My fonts', S('/page')), { type: 'folder', name: 'Study', children: [u('', S('/learn')), u('Script', 'javascript:void 0')] }] },
@@ -772,23 +772,23 @@ async function withClipboard(a, text, fn) { /* the stand-in clipboard (test/laun
 }
 const imgLoaded = (page, sel) => page.waitForFunction(s => { const i = document.querySelector(s); return i && i.complete && i.naturalWidth > 0; }, sel);
 
-t('add menu: one button, keys 1/2/3, Esc closes, Ctrl+N opens it', async () => {
+t('add menu: behind the arrow, keys 1/2/3, Esc closes, Ctrl+N opens it', async () => {
   const a = await launch();
   await withClipboard(a, 'just some words', async () => {
     assert.equal((await a.page.textContent('#addBtn')).trim(), 'New prompt');
-    await a.page.click('#addBtn');
+    await a.page.click('#addMore');
     assert.ok(await a.page.locator('#addMenu').isVisible());
     assert.equal(await a.page.evaluate(() => document.activeElement.dataset.add), 'prompt');
     await a.page.keyboard.press('Escape');
     assert.ok(!(await a.page.locator('#addMenu').isVisible()));
-    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addBtn');
+    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addMore');
     await a.page.keyboard.press('Control+n');
     await a.page.waitForSelector('#addMenu:not([hidden])');
     await a.page.keyboard.press('3');
     await a.page.waitForSelector('#siteEditOverlay.open');
     assert.equal(await a.page.getAttribute('[data-section="sites"]', 'aria-pressed'), 'true');
     await a.page.keyboard.press('Escape');
-    await a.page.click('#addBtn');
+    await a.page.click('#addMore');
     assert.equal(await a.page.evaluate(() => document.activeElement.dataset.add), 'site', 'focus starts on the section on screen');
     await a.page.keyboard.press('2');
     await a.page.waitForSelector('#gitEditOverlay.open');
@@ -801,14 +801,14 @@ t('smart add: a copied link is offered on top; 1 still adds a prompt; a GitHub l
   const a = await launch();
   await siteReady;
   await withClipboard(a, S('/page?utm_source=mail'), async () => {
-    await a.page.click('#addBtn');
+    await a.page.click('#addMore');
     await a.page.waitForSelector('#addCopied:not([hidden])');
     assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addCopied');
     assert.match(await a.page.textContent('#addCopiedText'), /127\.0\.0\.1 · Website/);
     await a.page.keyboard.press('1');
     await a.page.waitForSelector('#editOverlay.open');
     await a.page.keyboard.press('Escape');
-    await a.page.click('#addBtn');
+    await a.page.click('#addMore');
     await a.page.waitForFunction(() => document.activeElement.id === 'addCopied');
     await a.page.keyboard.press('Enter');
     await a.page.waitForSelector('#siteEditOverlay.open');
@@ -817,7 +817,7 @@ t('smart add: a copied link is offered on top; 1 still adds a prompt; a GitHub l
   });
   await a.page.keyboard.press('Escape');
   await withClipboard(a, 'https://github.com/openai/whisper', async () => {
-    await a.page.click('#addBtn');
+    await a.page.click('#addMore');
     await a.page.waitForSelector('#addCopied:not([hidden])');
     assert.match(await a.page.textContent('#addCopiedText'), /github\.com · Git/);
     await a.page.click('#addCopied');
@@ -928,7 +928,7 @@ t('import bookmarks: folders become jars, links come in, details fill in by them
   await a.page.click('[data-section="sites"]');
   await a.page.click('#importBtn');
   await a.page.waitForSelector('[data-ifold]');
-  assert.equal(await a.page.textContent('#iFrom option'), 'Chrome - Ali (Default)');
+  assert.equal(await a.page.textContent('#iFrom option'), 'Chrome - Sam (Default)');
   assert.deepEqual(await a.page.$$eval('.import-name', els => els.map(e => e.textContent)), ['Bookmarks bar', 'Study', 'Other bookmarks']);
   await a.page.check('[data-ifold="0"]');
   assert.ok(await a.page.isChecked('[data-ifold="1"]'), 'ticking a folder ticks the folders inside');
@@ -1480,7 +1480,7 @@ t('tour: a fresh install shows it once; Next walks five real controls; Let’s g
   /* the ring sits on the control the step names */
   const hugs = sel => a.page.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(), g = document.querySelector('#tourRing').getBoundingClientRect(); return g.left <= r.left && g.top <= r.top && g.right >= r.right && g.bottom >= r.bottom; }, sel);
   assert.ok(await hugs('.section-switch'));
-  for (const [n, sel] of [[2, '.jars-block'], [3, '#addBtn'], [4, '.search'], [5, '#grid .card .cbtn']]) {
+  for (const [n, sel] of [[2, '.jars-block'], [3, '.split'], [4, '.search'], [5, '#grid .card .cbtn']]) {
     await a.page.click('#tourNext');
     assert.match(await tourText(a.page), new RegExp(n + ' of 5'));
     for (let i = 0; i < 30 && !(await hugs(sel)); i++) await sleep(100); /* the ring slides there */
@@ -2268,6 +2268,452 @@ t('a prompt with 5,000 blanks opens quickly and is copied whole', async () => {
   await a.page.click('#vCopy');
   await a.page.waitForFunction(() => /opied/.test(document.querySelector('#toastText').textContent));
   assert.equal(await a.app.evaluate(() => global.__clip), l.prompts[0].text.replace('{blank 0}', 'first').replace('{blank 1}', 'x'));
+  await kill(a.app);
+});
+
+/* ---------- usability changes of 0.6.0 ---------- */
+const isOpen = (page, id) => page.evaluate(i => document.querySelector(i).classList.contains('open'), id);
+const box = (page, sel) => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }, sel);
+const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
+const setSize = async (a, w, h) => { await a.app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setContentSize(s[0], s[1]), [w, h]); await a.page.waitForFunction(s => innerWidth === s[0] && innerHeight === s[1], [w, h]); };
+const newJarIn = async (page, k) => { await page.selectOption('#' + k + 'Jar', { label: '+ Create a new jar…' }); await page.waitForSelector('#' + k + 'NewJar', { state: 'visible' }); };
+const chosenJar = (page, k) => page.evaluate(k => document.querySelector('#' + k + 'Jar').selectedOptions[0].textContent, k);
+
+t('new jar while saving a prompt: nothing typed is lost, the new jar is chosen, and the prompt lands in it', async () => {
+  const a = await launch();
+  await a.page.click('#addBtn');
+  await a.page.fill('#eName', 'Weekly teasers'); await a.page.fill('#eDesc', 'For Mondays'); await a.page.fill('#eText', 'Teasers about {the subject}.');
+  assert.equal(await a.page.evaluate(() => [...document.querySelector('#eJar').options].at(-1).textContent), '+ Create a new jar…');
+  const before = await chosenJar(a.page, 'e');
+  await newJarIn(a.page, 'e');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'eNewJar', 'the cursor is in the name');
+  await a.page.keyboard.press('Enter');
+  assert.ok(await a.page.locator('#eNewJarErr').isVisible(), 'an empty name is asked for');
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.jars.length), 5);
+  await a.page.keyboard.press('Escape');
+  assert.ok(await isOpen(a.page, '#editOverlay'), 'Escape leaves only the jar name');
+  assert.equal(await chosenJar(a.page, 'e'), before);
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'eJar');
+  await newJarIn(a.page, 'e');
+  await a.page.keyboard.type('قطارات الليل 🚂');
+  await a.page.keyboard.press('Enter');
+  assert.equal(await chosenJar(a.page, 'e'), 'قطارات الليل 🚂');
+  assert.ok(await isOpen(a.page, '#editOverlay'));
+  assert.deepEqual([await a.page.inputValue('#eName'), await a.page.inputValue('#eDesc'), await a.page.inputValue('#eText')], ['Weekly teasers', 'For Mondays', 'Teasers about {the subject}.']);
+  assert.equal(await a.page.locator('#jars .jar-row', { hasText: 'قطارات الليل 🚂' }).count(), 1, 'it is in the sidebar too');
+  await a.page.click('#eSave');
+  await waitSaved(a.file, l => { const j = l.jars.find(x => x.name === 'قطارات الليل 🚂'); return j && l.prompts.some(p => p.title === 'Weekly teasers' && p.jarId === j.id); });
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('new jar: a name that exists already chooses that jar; pressed twice makes one jar and saves nothing', async () => {
+  const a = await launch();
+  await a.page.click('#addBtn');
+  await a.page.fill('#eName', 'One'); await a.page.fill('#eText', 'x');
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', '  wRiting ');
+  await a.page.click('#eNewJarOk');
+  assert.equal(await chosenJar(a.page, 'e'), 'Writing');
+  assert.match(await a.page.textContent('#eJarSaid'), /already have/);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.jars.length), 5);
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'Night Trains');
+  await a.page.keyboard.press('Enter'); await a.page.keyboard.press('Enter');
+  assert.ok(await isOpen(a.page, '#editOverlay'), 'the second Enter does not save the form');
+  await sleep(700);
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'Day Trains');
+  await a.page.dblclick('#eNewJarOk');
+  assert.ok(await isOpen(a.page, '#editOverlay'));
+  assert.deepEqual(await a.page.evaluate(() => window.__pj.lib.jars.slice(5).map(j => j.name)), ['Night Trains', 'Day Trains']);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.length), 11);
+  assert.equal(new Set(await a.page.evaluate(() => window.__pj.lib.jars.map(j => j.color))).size, 7, 'each new jar gets a color of its own');
+  await kill(a.app);
+});
+
+t('new jar: Save with a name still typed uses it; with an empty name it asks; closing asks before losing it', async () => {
+  const a = await launch();
+  await a.page.click('#addBtn');
+  await a.page.fill('#eName', 'One'); await a.page.fill('#eText', 'x');
+  await newJarIn(a.page, 'e');
+  await a.page.click('#eSave');
+  assert.ok(await a.page.locator('#eNewJarErr').isVisible());
+  assert.ok(await isOpen(a.page, '#editOverlay'));
+  await a.page.fill('#eNewJar', 'Night Trains');
+  await a.page.click('#eSave');
+  await waitSaved(a.file, l => { const j = l.jars.find(x => x.name === 'Night Trains'); return j && l.prompts.some(p => p.title === 'One' && p.jarId === j.id); });
+  await a.page.click('#addBtn');
+  assert.ok(await a.page.locator('#eNewJar').isHidden(), 'a new form starts with the list');
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'Half typed');
+  await a.page.click('#editOverlay .x');
+  assert.ok(await a.page.locator('#editOverlay .discard-zone').isVisible());
+  await kill(a.app);
+});
+
+t('new jar from the git and the website form, also while the link is being looked up', async () => {
+  const a = await launch();
+  await siteReady;
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/slow/one');
+  await a.page.waitForSelector('#gLookup.busy');
+  await newJarIn(a.page, 'g');
+  await a.page.fill('#gNewJar', 'Tools I like'); await a.page.keyboard.press('Enter');
+  await a.page.waitForFunction(() => document.querySelector('#gDesc').value === 'Slow repo');
+  assert.equal(await chosenJar(a.page, 'g'), 'Tools I like');
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.some(r => r.repo === 'one' && r.jarId === l.repoJars.find(j => j.name === 'Tools I like').id));
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', S('/slow-page'));
+  await a.page.waitForSelector('#sLookup.busy');
+  await newJarIn(a.page, 's');
+  await a.page.fill('#sNewJar', 'Fonts');
+  await a.page.click('#sSave'); /* waits for the lookup, then makes the jar and saves */
+  assert.ok(await a.page.locator('#sLookup.busy').count(), 'still looking it up');
+  await waitSaved(a.file, l => l.sites.some(s => /slow-page/.test(s.url) && s.title && s.jarId === l.siteJars.find(j => j.name === 'Fonts').id), 200);
+  assert.equal(readLib(a.file).jars.length, 5, 'prompt jars are untouched');
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('new jar: in a list of 10,000 jars, by keyboard, without the closed list running into the last line', async () => {
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  const l = require('../electron/store.cjs').defaultLibrary();
+  for (let i = l.jars.length; i < 10000; i++) l.jars.push({ id: 'j' + i, name: 'Jar ' + i, color: 'mint', icon: 'star' });
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('#addBtn');
+  await a.page.selectOption('#eJar', 'j9999');
+  await a.page.focus('#eJar');
+  await a.page.evaluate(() => { const s = document.querySelector('#eJar'), real = s.showPicker.bind(s); window.__opened = 0; s.showPicker = () => { window.__opened++; real(); }; });
+  await a.page.keyboard.press('ArrowDown');
+  assert.ok(await a.page.locator('#eNewJar').isHidden(), 'an arrow key past the last jar does not start a new one');
+  assert.equal(await chosenJar(a.page, 'e'), 'Jar 9999');
+  assert.equal(await a.page.evaluate(() => window.__opened), 1, 'the list opens there instead');
+  await sleep(300); await a.page.keyboard.press('ArrowDown'); await a.page.keyboard.press('Enter');
+  await a.page.waitForSelector('#eNewJar', { state: 'visible' }); /* picked in the open list, with real keys */
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'eNewJar');
+  await a.page.keyboard.press('Escape');
+  assert.ok(await a.page.locator('#editOverlay .discard-zone').isHidden());
+  const t0 = Date.now();
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'jar 7000'); await a.page.keyboard.press('Enter');
+  assert.equal(await chosenJar(a.page, 'e'), 'Jar 7000');
+  await sleep(700);
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'The newest'); await a.page.keyboard.press('Enter');
+  assert.equal(await chosenJar(a.page, 'e'), 'The newest');
+  console.log('     two rounds in ' + (Date.now() - t0) + ' ms');
+  await kill(a.app);
+});
+
+t('new jar: a Save that waits for a lookup does not save behind the question "Discard what you typed?"', async () => {
+  const a = await launch();
+  for (const [kind, k, form, link] of [['git', 'g', '#gitEditOverlay', 'https://github.com/slow/one'], ['site', 's', '#siteEditOverlay', S('/slow-page')]]) {
+    await pick(a.page, kind);
+    await a.page.fill('#' + k + 'Url', link);
+    await newJarIn(a.page, k);
+    await a.page.fill('#' + k + 'NewJar', 'Unwanted');
+    await a.page.click('#' + k + 'Save');
+    await a.page.click(form + ' .x');
+    assert.ok(await a.page.locator(form + ' .discard-zone').isVisible());
+    await sleep(5000);
+    assert.ok(await a.page.locator(form + ' .discard-zone').isVisible(), kind + ': the question is still there');
+    await a.page.click(form + ' [data-discard]');
+  }
+  assert.deepEqual(await a.page.evaluate(() => { const l = window.__pj.lib; return [l.repos.length, l.sites.length, [...l.repoJars, ...l.siteJars].some(j => j.name === 'Unwanted')]; }), [0, 0, false]);
+  await kill(a.app);
+});
+
+t('new jar: a half-typed name survives the switch between git and website, and "Show saved one" asks first', async () => {
+  const a = await launch();
+  await siteReady;
+  await pick(a.page, 'site');
+  await a.page.fill('#sUrl', 'https://github.com/openai/whisper');
+  await newJarIn(a.page, 's');
+  await a.page.fill('#sNewJar', 'Speech');
+  await a.page.click('#sToGit');
+  await a.page.waitForSelector('#gitEditOverlay.open');
+  assert.equal(await a.page.inputValue('#gNewJar'), 'Speech');
+  await a.page.waitForFunction(() => document.querySelector('#gTitle').value === 'whisper');
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.length === 1 && l.repoJars.some(j => j.name === 'Speech' && j.id === l.repos[0].jarId));
+  await pick(a.page, 'git');
+  await newJarIn(a.page, 'g');
+  await a.page.fill('#gNewJar', 'Half');
+  await a.page.fill('#gUrl', 'https://github.com/openai/whisper');
+  await a.page.click('#gDupOpen');
+  assert.ok(await a.page.locator('#gitEditOverlay .discard-zone').isVisible(), 'it asks before dropping the name');
+  await kill(a.app);
+});
+
+t('new jar: Escape anywhere in the name box goes back to the list; a late lookup leaves the cursor there; exact names win', async () => {
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  await siteReady;
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = [{ id: 'w1', url: S('/slow-page'), title: 'My own title', description: 'Mine', jarId: l.siteJars[0].id, created: 1 }];
+  l.jars.push({ id: 'two', name: 'Podcast  Notes', color: 'mint', icon: 'star' }, { id: 'one', name: 'Podcast Notes', color: 'mint', icon: 'star' });
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('#addBtn');
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'Something');
+  for (const at of ['eNewJarOk', 'eNewJarNo']) {
+    await a.page.focus('#' + at);
+    await a.page.keyboard.press('Escape');
+    assert.ok(await a.page.locator('#editOverlay .discard-zone').isHidden(), at);
+    assert.ok(await a.page.locator('#eJar').isVisible(), at);
+    await newJarIn(a.page, 'e');
+  }
+  await a.page.fill('#eNewJar', 'Podcast Notes'); await a.page.keyboard.press('Enter');
+  assert.equal(await a.page.inputValue('#eJar'), 'one');
+  /* a double click elsewhere, right after, still selects a word */
+  await a.page.fill('#eText', 'word');
+  const at = await box(a.page, '#eText');
+  await a.page.mouse.dblclick(at.l + 25, at.t + 24);
+  assert.equal(await a.page.evaluate(() => { const x = document.querySelector('#eText'); return x.value.slice(x.selectionStart, x.selectionEnd); }), 'word');
+  await a.page.click('#editOverlay .modal-actions [data-close]');
+  await a.page.click('[data-section="sites"]');
+  await a.page.click('[data-sopen="w1"]'); await a.page.click('#svEdit');
+  await a.page.click('#sAgain');
+  await newJarIn(a.page, 's');
+  await a.page.waitForSelector('#sAgainZone:not([hidden])', { timeout: 15000 });
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'sNewJar');
+  await kill(a.app);
+});
+
+t('add button: a form opened from the list gives the focus back to the arrow; a held Enter is one press', async () => {
+  const a = await launch();
+  await a.page.focus('#addMore'); await a.page.keyboard.press('Enter'); await a.page.keyboard.press('2');
+  await a.page.waitForSelector('#gitEditOverlay.open');
+  await a.page.keyboard.press('Escape');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addMore');
+  await a.page.click('[data-section="prompts"]');
+  await a.page.focus('#addBtn');
+  const held = async times => { for (let i = 0; i < times; i++) { await a.page.keyboard.down('Enter'); await sleep(30); } await sleep(700); for (let i = 0; i < 3; i++) await a.page.keyboard.down('Enter'); await a.page.keyboard.up('Enter'); };
+  await held(5);
+  assert.ok(await isOpen(a.page, '#editOverlay'));
+  assert.equal(await a.page.locator('#fName.invalid').count(), 0, 'the form was not sent too');
+  await a.page.fill('#eText', 'x'); await a.page.fill('#eName', 'Held');
+  await newJarIn(a.page, 'e');
+  await a.page.fill('#eNewJar', 'Held jar');
+  await held(5);
+  assert.ok(await isOpen(a.page, '#editOverlay'), 'the jar is made, the form stays');
+  await a.page.focus('#eName');
+  await held(5);
+  assert.ok(!(await isOpen(a.page, '#editOverlay')), 'saved once, and no new form opened');
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.filter(p => p.title === 'Held').length), 1);
+  await kill(a.app);
+});
+
+t('new jar: Back while a Save waits for its lookup saves nothing; End and Page Down stop at the last jar', async () => {
+  const a = await launch();
+  await pick(a.page, 'git');
+  await a.page.fill('#gUrl', 'https://github.com/slow/one');
+  await newJarIn(a.page, 'g');
+  await a.page.fill('#gNewJar', 'Changed my mind');
+  await a.page.click('#gSave'); await a.page.click('#gNewJarNo');
+  await sleep(2500);
+  assert.ok(await isOpen(a.page, '#gitEditOverlay'), 'the form waits for a new Save');
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.repos.length), 0);
+  await a.page.click('#gSave');
+  await waitSaved(a.file, l => l.repos.length === 1);
+  await a.page.click('[data-section="prompts"]');
+  await a.page.click('#addBtn');
+  for (const key of ['End', 'PageDown']) {
+    await a.page.selectOption('#eJar', { index: 0 }); await a.page.focus('#eJar');
+    for (let i = 0; i < (key === 'End' ? 1 : 3); i++) await a.page.keyboard.press(key);
+    const now = await chosenJar(a.page, 'e');
+    assert.ok(key === 'End' ? now === 'Research' : now !== 'Video and scripts' && !/Create/.test(now), key + ': ' + now);
+    assert.ok(await a.page.locator('#eNewJar').isHidden(), key);
+    await a.page.keyboard.press('Escape'); await sleep(200);
+    if (!(await isOpen(a.page, '#editOverlay'))) await a.page.click('#addBtn');
+    else if (await a.page.locator('#editOverlay .discard-zone').isVisible()) await a.page.click('#editOverlay [data-keep]');
+  }
+  await kill(a.app);
+});
+
+t('look up again: a late answer does not take the cursor from the question "Discard what you typed?"', async () => {
+  const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true });
+  await siteReady;
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.sites = [{ id: 'w1', url: S('/slow-page'), title: 'My own title', description: 'Mine', jarId: l.siteJars[0].id, created: 1 }];
+  fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l));
+  const a = await launch(dir);
+  await a.page.click('[data-section="sites"]'); await a.page.click('[data-sopen="w1"]'); await a.page.click('#svEdit');
+  await a.page.click('#sAgain');
+  await a.page.fill('#sNote', 'typed meanwhile');
+  await a.page.click('#siteEditOverlay .x');
+  await a.page.waitForSelector('#sAgainZone:not([hidden])', { timeout: 15000 });
+  assert.ok(await a.page.evaluate(() => document.activeElement.matches('[data-keep]')));
+  /* nobody moved on: then the answer does get the focus */
+  await a.page.click('#siteEditOverlay [data-keep]'); await a.page.click('#sAgain');
+  await a.page.waitForFunction(() => document.activeElement.id === 'sAgainUse', null, { timeout: 15000 });
+  await kill(a.app);
+});
+
+t('add button: a double click where the form puts its X leaves the form open; the focus comes back to the button', async () => {
+  const a = await launch();
+  let met = 0;
+  for (const w of [1060, 1120, 1180]) {
+    await setSize(a, w, 600);
+    await a.page.click('#addBtn');
+    const x = await box(a.page, '#editOverlay .x');
+    await a.page.keyboard.press('Escape');
+    const b = await box(a.page, '#addBtn'), l = Math.max(x.l, b.l), r = Math.min(x.r, b.r), top = Math.max(x.t, b.t), bottom = Math.min(x.b, b.b);
+    if (r - l < 4 || bottom - top < 4) continue;
+    met++;
+    await a.page.mouse.dblclick((l + r) / 2, (top + bottom) / 2);
+    await sleep(200);
+    assert.ok(await isOpen(a.page, '#editOverlay'), w + ' wide');
+    await a.page.keyboard.press('Escape');
+  }
+  assert.ok(met, 'no size where the two meet: this check proves nothing');
+  await a.page.click('#addMore'); await a.page.click('#addBtn');
+  assert.ok(await isOpen(a.page, '#editOverlay'));
+  await a.page.keyboard.press('Escape');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addBtn');
+  await kill(a.app);
+});
+
+t('small or zoomed window: the message stays readable and off the buttons, clicks go through it, and the blanks found are in view', async () => {
+  const a = await launch();
+  await setSize(a, 900, 600);
+  await a.page.click('#addBtn'); await a.page.click('#eText');
+  await a.page.keyboard.type('About {the subject}');
+  const seen = async () => { const h = await box(a.page, '#eTextHint'), foot = await box(a.page, '#editForm > .modal-actions'); return h.b <= foot.t && h.t > 0; };
+  assert.ok(await seen(), 'the line with the blanks is above the buttons');
+  await a.page.click('#editOverlay .modal-actions [data-close]');
+  await a.page.click('[data-open="starter-1"]');
+  await a.page.click('#vCopy'); await a.page.waitForSelector('#toast.show'); await sleep(400);
+  assert.ok(await a.page.evaluate(() => { const r = document.querySelector('#toast').getBoundingClientRect(); return !document.querySelector('#toast').contains(document.elementFromPoint(r.left + 40, r.top + 20)); }), 'clicks go through');
+  for (const zoom of [1.25, 1.5]) {
+    await a.app.evaluate(({ BrowserWindow }, z) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(z), zoom);
+    await sleep(400);
+    await a.page.click('#vCopy'); await a.page.waitForSelector('#toast.show'); await sleep(400);
+    const m = await box(a.page, '#toast'), view = await a.page.evaluate(() => [innerWidth, innerHeight]);
+    assert.ok(m.r - m.l > 150 && m.l >= 0 && m.t >= 0 && m.r <= view[0] && m.b <= view[1], zoom + ': ' + JSON.stringify([m, view]));
+    assert.ok(apart(m, await box(a.page, '#viewOverlay .panel-foot')), zoom + ': over the buttons');
+  }
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await sleep(300);
+  await a.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('pj:menu', 'tour'));
+  await a.page.waitForSelector('#tourOverlay.open');
+  await a.page.click('#tourNext'); await a.page.click('#tourNext');
+  assert.ok(await a.page.evaluate(() => { const r = document.querySelector('#addMore').getBoundingClientRect(); return !document.elementsFromPoint(r.left + 5, r.top + 5).some(x => x.closest('.side-panel')); }), 'the tour points at a button that can be seen');
+  await a.page.click('#tourSkip');
+  assert.ok(await a.page.locator('#viewOverlay.open').isVisible(), 'the panel is back afterwards');
+  await kill(a.app);
+});
+
+t('add button: opens the form of the section at once, also clicked twice; a search is cleared', async () => {
+  const a = await launch();
+  for (const [section, form, label] of [['prompts', '#editOverlay', 'New prompt'], ['gits', '#gitEditOverlay', 'New git'], ['sites', '#siteEditOverlay', 'New website']]) {
+    await a.page.click('[data-section="' + section + '"]');
+    assert.equal((await a.page.textContent('#addBtn')).trim(), label);
+    await a.page.click('#addBtn');
+    assert.ok(await isOpen(a.page, form), label);
+    assert.ok(await a.page.locator('#addMenu').isHidden());
+    await a.page.keyboard.press('Escape');
+    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addBtn', 'focus comes back');
+    await a.page.dblclick('#addBtn');
+    await sleep(200);
+    assert.ok(await isOpen(a.page, form), label + ', clicked twice');
+    await a.page.keyboard.press('Escape');
+  }
+  await a.page.click('[data-section="prompts"]');
+  await a.page.fill('#q', 'video');
+  await a.page.click('#addBtn');
+  await a.page.fill('#eName', 'Zebra'); await a.page.fill('#eText', 'x'); await a.page.click('#eSave');
+  assert.equal(await a.page.inputValue('#q'), '');
+  assert.equal(await a.page.locator('#grid .card h3', { hasText: 'Zebra' }).count(), 1, 'the new prompt is in view');
+  /* keyboard: Tab goes from the button to its arrow */
+  await a.page.focus('#addBtn'); await a.page.keyboard.press('Tab');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addMore');
+  await a.page.keyboard.press('Enter');
+  assert.ok(await a.page.locator('#addMenu').isVisible());
+  assert.equal(await a.page.getAttribute('#addMore', 'aria-expanded'), 'true');
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('blanks while typing: counted and shown in yellow, each once; the hint comes back when there are none', async () => {
+  const a = await launch();
+  const hint = () => a.page.textContent('#eTextHint'), chips = () => a.page.$$eval('#eTextHint .blank', b => b.map(x => x.textContent));
+  await a.page.click('#addBtn');
+  assert.match(await hint(), /Put words in \{curly brackets\}/);
+  await a.page.click('#eText');
+  await a.page.keyboard.type('About {the subject');
+  assert.match(await hint(), /Put words in/, 'not a blank yet');
+  await a.page.keyboard.type('}');
+  assert.match(await hint(), /^1 blank found:/);
+  await a.page.fill('#eText', '{the subject} {القناة} {the subject} {🚂} {{code}} {"a":1} { no }');
+  assert.match(await hint(), /^3 blanks found:/);
+  assert.deepEqual(await chips(), ['the subject', 'القناة', '🚂']);
+  const yellow = await a.page.evaluate(() => [document.querySelector('#eTextHint .blank'), document.querySelector('#grid .card .blank')].map(x => getComputedStyle(x).backgroundColor));
+  assert.equal(yellow[0], yellow[1]);
+  await a.page.fill('#eText', '{<img src=x onerror=alert(1)>}');
+  assert.deepEqual(await chips(), ['<img src=x onerror=alert(1)>'], 'shown as text');
+  await a.page.fill('#eText', Array.from({ length: 10000 }, (_, i) => '{b' + i + '}').join(' '));
+  assert.match(await hint(), /^10,000 blanks found:/);
+  assert.match(await hint(), /and 9,988 more$/);
+  assert.equal((await chips()).length, 12);
+  const ms = await a.page.evaluate(() => { const b = document.querySelector('#eText'); b.value = '{first} ' + b.value; const t = performance.now(); b.dispatchEvent(new Event('input', { bubbles: true })); document.body.offsetHeight; return performance.now() - t; });
+  assert.equal((await chips())[0], 'first', 'the line was really written again');
+  console.log('     ' + Math.round(ms) + ' ms per letter with 10,000 blanks');
+  assert.ok(ms < 100, String(ms));
+  await a.page.fill('#eText', '');
+  assert.match(await hint(), /Put words in/);
+  await a.page.keyboard.press('Escape'); await a.page.click('#editOverlay [data-discard]').catch(() => {});
+  await a.page.click('[data-open="starter-1"]'); await a.page.click('#vEdit');
+  assert.match(await hint(), /^2 blanks found:/, 'an existing prompt shows its blanks at once');
+  await kill(a.app);
+});
+
+t('copied message: beside the open panel, never over its buttons or the window edge, in every width', async () => {
+  const a = await launch();
+  for (const [w, h] of [[1280, 800], [1920, 1080], [1181, 700], [1180, 700], [1000, 640], [900, 600]]) {
+    await setSize(a, w, h);
+    await a.page.click('[data-open="starter-1"]');
+    for (const [copy, says] of [['#vCopy', 'Copied with 2 blanks unchanged'], ['#vStar', 'favorites']]) {
+      await a.page.evaluate(() => { document.querySelector('#toast').classList.remove('show'); document.querySelector('#toastText').textContent = ''; });
+      await a.page.click(copy);
+      await a.page.waitForFunction(x => { const r = document.querySelector('#toast.show'); return r && r.textContent.includes(x) && r.getBoundingClientRect().bottom <= innerHeight - 20; }, says);
+      await sleep(300);
+      const toastBox = await box(a.page, '#toast'), at = w + ' wide';
+      assert.ok(apart(toastBox, await box(a.page, '#viewOverlay')), at + ': over the panel');
+      assert.ok(apart(toastBox, await box(a.page, '.side-foot')), at + ': over the buttons of the sidebar');
+      assert.ok(toastBox.l >= 0 && toastBox.t >= 0 && toastBox.r <= (await box(a.page, '#viewOverlay')).l && toastBox.b <= h, at);
+    }
+    await a.page.click('#viewOverlay [data-panel-close]');
+  }
+  /* a long message in the smallest window, and back in the corner without a panel */
+  await a.page.click('[data-open="starter-1"]');
+  await a.page.evaluate(() => { Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.reject(new Error('busy')), configurable: true }); document.execCommand = () => false; });
+  await a.page.click('#vCopy');
+  await a.page.waitForSelector('#toast.show.error'); await sleep(400);
+  assert.ok(apart(await box(a.page, '#toast'), await box(a.page, '#viewOverlay')));
+  assert.ok((await box(a.page, '#toast')).t > 0);
+  await a.page.evaluate(() => { document.querySelector('#toastText').textContent = 'Backed up to ' + 'x'.repeat(400) + '.json'; });
+  assert.ok((await box(a.page, '#toast')).t > 20, 'a very long file name stays on screen');
+  await a.page.click('#viewOverlay [data-panel-close]');
+  await a.page.click('[data-star="starter-2"]'); await sleep(400);
+  assert.ok((await box(a.page, '#toast')).r >= 900 - 30);
+  await kill(a.app);
+});
+
+t('check or restore: the same words in the Data menu, the File menu and the window that opens', async () => {
+  const a = await launch();
+  await a.app.evaluate(({ dialog }) => { dialog.showOpenDialog = async (w, o) => { global.__title = (o || w).title; return { canceled: true, filePaths: [] }; }; });
+  await a.page.click('#dataBtn');
+  assert.equal((await a.page.textContent('#restoreBtn')).trim(), 'Check or restoreSee what is in a backup before replacing anything');
+  await a.page.click('#restoreBtn');
+  for (let i = 0; i < 50 && !(await a.app.evaluate(() => global.__title)); i++) await sleep(50);
+  assert.equal(await a.app.evaluate(() => global.__title), 'Check or restore a backup');
+  const labels = await a.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.map(i => i.label));
+  assert.ok(labels.includes('Check or restore a backup…'), labels.join());
+  assert.ok(!labels.some(l => /^Restore/.test(l)));
   await kill(a.app);
 });
 
