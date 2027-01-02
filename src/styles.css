@@ -327,6 +327,10 @@ input::placeholder,textarea::placeholder{color:var(--placeholder);opacity:1}
 .field .hint:empty{margin-top:-6px} /* no gap for an empty line; it stays there, so screen readers hear its first words */
 #eTextHint{scroll-margin-bottom:96px}
 .field .hint .blank{font-size:13px;margin:1px 0;overflow-wrap:anywhere}
+.bracket-offer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:3px;font-size:13px;color:var(--muted);scroll-margin-bottom:96px}
+.bracket-offer span{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.bracket-offer b{color:var(--text)}
+.bracket-offer .small-btn{font-size:14px;line-height:20px;min-height:32px;padding:4px 12px;color:var(--text)}
 .new-jar{display:grid;gap:6px}
 .new-jar-row{display:flex;gap:12px}
 .new-jar-row input{flex:1;min-width:0}
@@ -374,6 +378,25 @@ select{cursor:pointer}
 
 @media (max-width:1000px){.main{padding:22px 22px 60px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ---------- what is in a backup: each jar with its number of texts, opened with a click ---------- */
+.modal.check{width:min(520px,100%);display:flex;flex-direction:column}
+#checkDetail{margin-top:8px;overflow-wrap:anywhere}
+#checkDetail b{color:var(--text)}
+.held{background:var(--surface);border:1.5px solid var(--card-line);border-radius:var(--r-md);margin:0 0 20px;padding:4px 8px 8px;overflow-y:auto;min-height:120px;max-height:392px}
+.held h3{font-size:14px;font-weight:700;color:var(--muted);margin:0;padding:12px 8px 4px}
+.held-row{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:4px 8px;border:0;border-radius:10px;background:none;text-align:left}
+button.held-row:hover{background:var(--tint-1)}
+.held-row:focus-visible{outline-offset:-3px}
+.held-row .chev{width:16px;height:16px;color:var(--muted);transition:transform .12s ease}
+.held-row[aria-expanded="true"] .chev{transform:rotate(90deg)}
+div.held-row .chev{visibility:hidden}
+.held-row .swatch{width:26px;height:26px;border-radius:8px}
+.held-row .swatch svg{width:16px;height:16px}
+.held-row .label{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.held-row .count{font-size:14px;font-weight:600;color:var(--muted)}
+.held ul{list-style:none;margin:0 0 6px;padding:0 8px 0 70px;font-size:15px;color:var(--preview)}
+.held li{padding:3px 0;overflow-wrap:anywhere;content-visibility:auto;contain-intrinsic-size:auto 28px}
 
 /* ---------- small menus: Add (top) and Data (sidebar footer) ---------- */
 .add-wrap{position:relative;margin-left:auto}

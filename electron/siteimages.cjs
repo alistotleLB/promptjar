@@ -231,6 +231,23 @@ async function isWhole(p, name) {
   catch (e) { if (e && e.code === 'ENOENT') return false; throw e; }
 }
 
+/* the picture in a backup, or null if a restore would refuse it (not a picture, damaged, too big) */
+function pictureOf(name, b64) {
+  if (!IMAGE_NAME.test(name) || typeof b64 !== 'string' || b64.length > MAX_BYTES / 3 * 4 + 4) return null;
+  const buf = Buffer.from(b64, 'base64');
+  return buf.length <= MAX_BYTES && wholePicture(buf, name) ? buf : null;
+}
+/* looks at a backup's pictures without writing any. -> { missing: used but not in it, bad: a restore would refuse them } */
+async function checkImages(map, used) {
+  let missing = 0, bad = 0;
+  for (const name of used) {
+    if (!map || typeof map !== 'object' || !Object.hasOwn(map, name)) missing++;
+    else if (!pictureOf(name, map[name])) bad++;
+    await new Promise(r => setImmediate(r)); /* hundreds of MB: the window stays alive */
+  }
+  return { missing, bad };
+}
+
 /* after a restore: put back pictures that aren't here. A good picture that is here is never replaced.
  * used: a Set of the names the restored library shows; others are left out.
  * -> { count: pictures put back, failed: couldn't be written, bad: refused data (not a picture, damaged, too big) } */
@@ -245,8 +262,8 @@ const importImages = (dir, map, used) => inTurn(async () => {
     try {
       if (await isWhole(here, name)) continue;
       if (await isWhole(aside, name)) { await fs.promises.rename(aside, here); count++; continue; }
-      const buf = b64.length <= MAX_BYTES / 3 * 4 + 4 ? Buffer.from(b64, 'base64') : null;
-      if (!buf || buf.length > MAX_BYTES || !wholePicture(buf, name)) { bad++; continue; }
+      const buf = pictureOf(name, b64);
+      if (!buf) { bad++; continue; }
       await writeAtomic(here, buf);
       await fs.promises.unlink(aside).catch(() => {}); /* a damaged set-aside copy, if there was one */
       count++;
@@ -255,4 +272,4 @@ const importImages = (dir, map, used) => inTurn(async () => {
   return { count, failed, bad };
 });
 
-module.exports = { saveImage, saveFirstIcon, cleanup, exportImages, importImages, locate, imageSize };
+module.exports = { saveImage, saveFirstIcon, cleanup, exportImages, checkImages, importImages, locate, imageSize };

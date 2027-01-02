@@ -3,6 +3,14 @@
 PromptJar shows the items of each version in its own "What's new" window, so keep them short:
 at most 5 per version, each `Name: what it does for you`.
 
+## 0.7.0 - 2027-01-02
+
+- Check a backup in peace: see every jar and text in it, and replace your library only if you choose to.
+- A panel that keeps up: it closes when you go to another jar, and shows the text you just saved.
+- Your last jar: a new prompt, git or website starts in the jar you last saved to.
+- Square brackets: PromptJar offers to turn words in [brackets] into blanks.
+- General performance and stability improvements.
+
 ## 0.6.0 - 2027-01-02
 
 - Faster start: New prompt opens the writing window at once. The arrow beside it adds everything else.

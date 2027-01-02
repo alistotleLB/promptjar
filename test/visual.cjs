@@ -56,16 +56,31 @@ const gitLibrary = () => ({ ...require('../electron/store.cjs').defaultLibrary()
 const ready = async a => a.page.waitForSelector('#dlgOverlay.open .dlg-k-ready', { timeout: 10000 });
 
 /* the question before a restore, and the "please wait" window of one that takes long */
-const restoreQuestion = async a => {
-  const f = path.join(tmp, 'backup.json');
-  fs.writeFileSync(f, JSON.stringify(require('../electron/store.cjs').defaultLibrary()));
+const checkBackup = (change = l => l) => async a => {
+  const f = path.join(tmp, 'PromptJar backup 2027-01-01.json');
+  fs.writeFileSync(f, JSON.stringify(change(require('../electron/store.cjs').defaultLibrary())));
   await a.app.evaluate(({ dialog, ipcMain }, f) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] });
     ipcMain.removeHandler('pj:restore-images'); ipcMain.handle('pj:restore-images', () => new Promise(() => {}));
   }, f);
   await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+  await a.page.waitForSelector('#checkOverlay.open');
+};
+const restoreQuestion = async a => {
+  await checkBackup()(a);
+  await a.page.click('#checkRestore');
   await a.page.waitForFunction(() => /Replace/.test(document.querySelector('#askTitle').textContent));
 };
+/* a backup with a jar of its own, gits and websites, and that jar opened */
+const fullBackup = l => ({ ...l, jars: [...l.jars, { id: 'n', name: 'Night Trains', color: 'lilac', icon: 'star' }, { id: 'ar', name: 'قطارات الليل', color: 'sand', icon: 'music' }],
+  prompts: [...l.prompts, ...['Weekly teasers', 'Guest briefing', 'A rather long name for a prompt that does not fit on one line of this window, so it has to go on'].map((title, i) => ({ id: 'n' + i, jarId: 'n', title, text: 'x', created: i + 1 }))],
+  repos: [{ id: 'r1', owner: 'example', repo: 'subtitle-kit', title: 'subtitle-kit', jarId: 'g-video' }], sites: [{ id: 's1', url: 'https://fonts.example/', title: 'Title card fonts', jarId: 's-tools' }] });
+const checkOpened = async a => { await checkBackup(fullBackup)(a); await a.page.click('#checkList button:has-text("Night Trains")'); };
+const BRIEF = 'Write a one-page briefing for [the guest], who joins us on the train to [city]. Keep it friendly.';
+const brackets = text => async a => { await a.page.click('#addBtn'); await a.page.fill('#eName', 'Guest briefing'); await a.page.fill('#eText', text || BRIEF); };
+const openThen = then => async a => { await a.page.click('[data-open="starter-1"]'); await then(a); await a.page.waitForFunction(() => !document.querySelector('.overlay.open')); };
+const makeJarNow = openThen(async a => { await a.page.click('#newJar'); await a.page.fill('#jName', 'Night Trains'); await a.page.click('#jarForm button[type=submit]'); });
+const saveNew = openThen(async a => { await a.page.keyboard.press('Control+n'); await a.page.keyboard.press('1'); /* in a small window the panel lies over the button */ await a.page.fill('#eName', 'Trailer voice-over'); await a.page.fill('#eText', 'Write a 30-second trailer voice-over for the episode about {the subject}. End on {the question}.'); await a.page.selectOption('#eJar', { label: 'Writing' }); await a.page.click('#eSave'); });
 const restoring = async a => {
   await restoreQuestion(a);
   await a.page.click('#askYes');
@@ -109,6 +124,17 @@ const SCREENS = [
   ['52', 'copied-beside-panel', {}, copiedInPanel],
   ['53', 'copied-beside-panel-dark-small', { dark: true, size: [900, 600] }, copiedInPanel],
   ['58', 'blanks-small', { size: [900, 600] }, async a => { await a.page.click('#addBtn'); await a.page.fill('#eName', 'Weekly teasers'); await a.page.click('#eText'); await a.page.keyboard.type('Three teasers about {the subject}, for {the channel}.'); }],
+  ['59', 'check-backup', {}, checkOpened],
+  ['60', 'check-backup-dark-small', { dark: true, size: [900, 600] }, checkOpened],
+  ['61', 'check-backup-damaged', {}, checkBackup(l => ({ ...fullBackup(l), prompts: [null, 7, ...l.prompts] }))],
+  ['62', 'check-backup-damaged-dark', { dark: true }, checkBackup(l => ({ ...fullBackup(l), prompts: [null, 7, ...l.prompts] }))],
+  ['63', 'panel-after-new-jar', {}, makeJarNow],
+  ['64', 'panel-after-new-prompt', {}, saveNew],
+  ['65', 'panel-after-new-prompt-dark-small', { dark: true, size: [900, 600] }, saveNew],
+  ['66', 'form-last-jar', {}, async a => { await saveNew(a); await a.page.click('#addBtn'); }],
+  ['67', 'brackets', {}, brackets()],
+  ['68', 'brackets-dark-small', { dark: true, size: [900, 600] }, async a => { await a.page.click('#addBtn'); await a.page.fill('#eName', 'Guest briefing'); await a.page.click('#eText'); await a.page.keyboard.type(BRIEF); }],
+  ['69', 'brackets-and-blanks-dark', { dark: true }, brackets('Brief {the host} on [the guest], [المدينة], [a rather long name for one of them], [the train] and [the date].')],
   ['54', 'data-menu', {}, async a => { await a.page.click('#dataBtn'); }],
   ['55', 'form-new-jar-website-dark', { dark: true }, async a => { await a.page.click('[data-section="sites"]'); await a.page.click('#addBtn'); await a.page.selectOption('#sJar', { label: '+ Create a new jar…' }); await a.page.click('#sNewJarOk'); }],
   ['56', 'tour-add', {}, async a => { await menuClick(a, 'tour'); await a.page.click('#tourNext'); await a.page.click('#tourNext'); }],

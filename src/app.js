@@ -1,7 +1,7 @@
 /* PromptJar page. All data lives in `lib` and is saved through window.promptjar (see electron/preload.cjs). */
 (function () {
 'use strict';
-const { blanksOf, fillBlanks, splitBlanks } = window.PJBlanks;
+const { blanksOf, fillBlanks, splitBlanks, bracketsOf, bracketsToBlanks } = window.PJBlanks;
 const { parseRepoUrl, repoUrl, cloneCommand, sameRepo } = window.PJRepoLink;
 const { normalizeSiteUrl, siteDomain, isSameSite } = window.PJSiteLink;
 const api = window.promptjar;
@@ -166,7 +166,7 @@ async function chooseVersion() {
 }
 /* put another library on screen (a restore, or the version from another computer) */
 function swapLibrary(next) {
-  fillTried.clear();
+  fillTried.clear(); keptBlanks.clear();
   clearTimeout(saveTimer); saveTimer = null;
   closePanel(false);
   lib = next; view = { type: 'all', id: null }; current = editing = editingJar = null; currentRepo = editingRepo = currentSite = editingSite = null;
@@ -708,19 +708,36 @@ function fillView(p) {
   $('#vDesc').hidden = !p.description;
   paintPanelStar('#vStar', p);
   const snap = p.id + '\n' + p.text;
-  if (snap === viewSnap) { updatePreview(); return; }
+  if (snap === viewSnap) { keptBlanks.delete(p.id); updatePreview(); return; } /* they are still in the boxes */
+  if (viewSnap.startsWith(p.id + '\n')) keepBlanks(); /* its text was edited while it is open */
   viewSnap = snap;
   $('#vText').innerHTML = withBlanks(p.text);
   const all = blanksOf(p.text), b = all.slice(0, MAX_BLANKS); /* thousands of boxes would freeze the window */
   $('#vFills').innerHTML = b.length ? '<h3>Fill in the blanks <span class="optional">(optional)</span></h3>' + (all.length > b.length ? `<p class="hint">This prompt has ${all.length} blanks. The first ${b.length} can be filled in here, the rest are copied as they are.</p>` : '') + b.map((x, i) => `<div class="field"><label for="b${i}">${esc(x)}</label><input id="b${i}" data-blank="${esc(x)}" maxlength="2000" placeholder="Leave empty to keep it as {${esc(x)}}"></div>`).join('') : '';
   $('#vFills').hidden = !b.length;
+  putBlanksBack(p);
 }
-function openView(p) {
+/* What was typed in the blanks of a prompt whose panel PromptJar closed or changed by itself: it is there again when that
+ * prompt is opened the next time (until PromptJar closes). Closed by hand, it is gone. */
+const keptBlanks = new Map(); /* prompt id -> { blank name: text } */
+function keepBlanks() {
+  if (!current) return;
+  const typed = Object.create(null); let any = false;
+  $$('#vFills [data-blank]').forEach(i => { if (i.value.trim()) { typed[i.dataset.blank] = i.value; any = true; } });
+  if (any) keptBlanks.set(current.id, typed);
+}
+function putBlanksBack(p) {
+  const typed = keptBlanks.get(p.id); if (!typed) return;
+  keptBlanks.delete(p.id);
+  $$('#vFills [data-blank]').forEach(i => { if (typed[i.dataset.blank] && !i.value) i.value = typed[i.dataset.blank]; });
+  updatePreview();
+}
+function openView(p, quiet) {
   if (current !== p) viewSnap = ''; /* opening the one that is already open keeps what was filled in */
   current = p;
   $('#vDelZone').hidden = true;
   fillView(p);
-  openPanel('#viewOverlay', 'p:' + p.id, blanksOf(p.text).length ? '#b0' : '#vCopy');
+  openPanel('#viewOverlay', 'p:' + p.id, quiet ? '' : blanksOf(p.text).length ? '#b0' : '#vCopy');
 }
 
 /* ---------- the side panel: one prompt, git or website, next to the cards (not a dialog: the cards stay usable) ---------- */
@@ -753,6 +770,19 @@ function closePanel(focusCard) {
   if (focusCard) { const el = document.querySelector(`#grid [data-key="${CSS.escape(key)}"] .card-open`); (el || $('#q')).focus(); }
 }
 const panelItem = () => !panelKey ? null : panelKey[0] === 'p' ? promptById(panelKey.slice(2)) : panelKey[0] === 'r' ? repoById(panelKey.slice(2)) : siteById(panelKey.slice(2));
+/* open a jar: a panel with something from another jar would only be in the way */
+function showJar(id) {
+  view = { type: 'jar', id };
+  const x = panelItem(); /* a search can have opened it from another section */
+  if (x && !(x.jarId === id && itemList().includes(x))) { keepBlanks(); closePanel(false); }
+}
+/* something new was saved while the panel shows an older one: the new one takes its place. The keyboard stays where it is,
+ * except in a narrow window, where the panel lies over the button it came from. */
+function showSaved(x, open) {
+  if (!panelKey) return;
+  keepBlanks();
+  open(x, getComputedStyle($('.panel.open').parentElement).position !== 'fixed');
+}
 /* after any change: show the item's latest details, or close the panel if the item is gone */
 function syncPanel() {
   if (!panelKey) return;
@@ -768,6 +798,16 @@ function syncPanel() {
 const JAR_LISTS = { e: 'jars', g: 'repoJars', s: 'siteJars' }; /* the form's letter -> its jars */
 const freeColor = list => { const used = new Set(list.map(x => x.color)); return COLORS.find(c => !used.has(c)) || COLORS[list.length % COLORS.length]; };
 const sameName = s => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+/* the jar a new prompt, git or website was last saved to, each kind apart: the next one starts there. Remembered on this
+ * computer, like the choice between cards and list. */
+let lastJar = {};
+try { const x = JSON.parse(localStorage.getItem('pj.lastJar')); if (x && typeof x === 'object') lastJar = x; } catch (e) { /* none yet, or unreadable: the first jar */ }
+function savedTo(k, id) {
+  lastJar = { ...lastJar, [k]: id };
+  try { localStorage.setItem('pj.lastJar', JSON.stringify(lastJar)); } catch (e) { /* remembered until PromptJar closes */ }
+}
+/* where a new one starts: the jar that is open, else the last one saved to, else the first */
+const startJar = (k, inSection) => inSection && view.type === 'jar' ? view.id : (lib[JAR_LISTS[k]].find(j => j.id === lastJar[k]) || lib[JAR_LISTS[k]][0]).id;
 let madeJar = null; /* { sel, at }: the second press of a double click or a double Enter must not reach the form underneath */
 function fillJars(k, chosen) {
   const sel = $(`#${k}Jar`);
@@ -848,33 +888,68 @@ document.addEventListener('keydown', e => {
   if (again || (e.repeat && !e.target.matches('textarea'))) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 
-/* the line under the prompt: how many blanks were understood, in the yellow of the cards; the how-to when there are none */
+/* the lines under the prompt: how many blanks were understood, in the yellow of the cards; the how-to when there are none.
+ * Words in [square brackets] are only offered: they can be meant as they are, such as a note to an AI. */
 const BLANK_HINT = $('#eTextHint').textContent, BLANKS_SHOWN = 12;
 let blankSnap = null;
+/* what a screen reader says with the text box: only the lines that are on screen */
+function describeText() {
+  $('#eText').setAttribute('aria-describedby', [['eTextLoose', !$('#eTextOffer').hidden], ['eTextHint', !$('#eTextHint').hidden], ['eTextErr', $('#fText').classList.contains('invalid')]].filter(x => x[1]).map(x => x[0]).join(' '));
+}
 function showBlanks() {
-  const all = blanksOf($('#eText').value), shown = all.slice(0, BLANKS_SHOWN), snap = [all.length, ...shown].join('\n');
+  const text = $('#eText').value, all = blanksOf(text), shown = all.slice(0, BLANKS_SHOWN), loose = bracketsOf(text), named = loose.slice(0, 3);
+  const snap = [all.length, ...shown, loose.length, ...named].join('\n');
   if (snap === blankSnap) return;
   blankSnap = snap;
   const count = all.length ? `${all.length.toLocaleString('en')} blank${all.length === 1 ? '' : 's'} found` : '', more = all.length - shown.length;
   $('#eTextHint').innerHTML = count ? `<b>${count}:</b> ` + shown.map(b => `<span class="blank">${esc(b)}</span>`).join(' ') + (more ? ` and ${more.toLocaleString('en')} more` : '') : esc(BLANK_HINT);
-  if ($('#eTextCount').textContent !== count) $('#eTextCount').textContent = count; /* read aloud only when the number changes */
+  $('#eTextHint').hidden = !count && !!loose.length;
+  const rest = loose.length - named.length, names = named.map(x => `<b>[${esc(x)}]</b>`); if (rest) names.push(rest.toLocaleString('en') + ' more');
+  const last = names.pop();
+  $('#eTextOffer').hidden = !loose.length;
+  $('#eTextLoose').innerHTML = loose.length ? (names.length ? names.join(', ') + ' and ' : '') + last + (loose.length === 1 ? ' looks like a blank.' : ' look like blanks.') : '';
+  $('#eTextTurn').textContent = loose.length === 1 ? 'Turn into a blank' : 'Turn into blanks';
+  describeText();
+  const aloud = [count, $('#eTextLoose').textContent].filter(Boolean).join('. ');
+  if ($('#eTextCount').textContent !== aloud) $('#eTextCount').textContent = aloud; /* read aloud only when it changes */
   /* in a low window the line can lie under the buttons: bring it up while typing, as long as the text box fits above it */
   const box = $('#eText');
-  if (document.activeElement === box && box.offsetHeight < $('#editForm').clientHeight - 180) $('#eTextHint').scrollIntoView({ block: 'nearest' });
+  if (document.activeElement === box && box.offsetHeight < $('#editForm').clientHeight - 180) $(loose.length ? '#eTextOffer' : '#eTextHint').scrollIntoView({ block: 'nearest' });
 }
+/* Typed in like a person would, so Ctrl+Z takes it back in one step; the cursor and the scrolling stay where they are.
+ * Chromium needs seconds for that from about 1,000 lines on (4 minutes for 10,000), so a text with many lines is put in
+ * place directly and its one step back is kept here. */
+const TYPED_LINES = 300;
+let turned = []; /* a long text before and after each time, oldest first */
+function setText(box, text) {
+  const at = [box.selectionStart, box.selectionEnd, box.scrollTop];
+  box.value = text; box.dispatchEvent(new Event('input', { bubbles: true }));
+  box.setSelectionRange(at[0], at[1]); box.scrollTop = at[2];
+}
+$('#eText').addEventListener('keydown', e => {
+  if (turned.length < 2 || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || e.target.value !== turned[turned.length - 1]) return;
+  e.preventDefault(); turned.pop(); setText(e.target, turned[turned.length - 1]);
+});
+$('#eTextTurn').addEventListener('click', () => {
+  const box = $('#eText'), text = box.value, next = bracketsToBlanks(text), at = [box.selectionStart, box.selectionEnd, box.scrollTop];
+  box.focus({ preventScroll: true });
+  if (next === text) return;
+  if (text.split('\n', TYPED_LINES + 1).length <= TYPED_LINES) { box.select(); document.execCommand('insertText', false, next); box.setSelectionRange(at[0], at[1]); box.scrollTop = at[2]; }
+  if (box.value !== next) { if (turned[turned.length - 1] !== text) turned.push(text); turned.push(next); setText(box, next); }
+});
 
 /* add / edit prompt */
 function openEdit(p) {
-  editing = p || null;
+  editing = p || null; turned = [];
   $('#eTitle').textContent = p ? 'Edit prompt' : 'Add a prompt';
   $('#eSave').textContent = p ? 'Save changes' : 'Save prompt';
   $('#eName').value = p ? p.title : '';
   $('#eDesc').value = p ? (p.description || '') : '';
   $('#eText').value = p ? p.text : '';
-  fillJars('e', p ? p.jarId : (view.type === 'jar' ? view.id : lib.jars[0].id));
+  fillJars('e', p ? p.jarId : startJar('e', true));
   showBlanks();
   ['#fName', '#fText'].forEach(f => $(f).classList.remove('invalid'));
-  ['#eName', '#eText'].forEach(f => $(f).removeAttribute('aria-invalid'));
+  ['#eName', '#eText'].forEach(f => $(f).removeAttribute('aria-invalid')); describeText();
   openOverlay('#editOverlay', '#eName');
 }
 $('#editForm').addEventListener('submit', e => {
@@ -882,14 +957,15 @@ $('#editForm').addEventListener('submit', e => {
   const title = $('#eName').value.trim(), text = $('#eText').value;
   const okName = !!title, okText = !!text.trim();
   $('#fName').classList.toggle('invalid', !okName); $('#eName').setAttribute('aria-invalid', !okName);
-  $('#fText').classList.toggle('invalid', !okText); $('#eText').setAttribute('aria-invalid', !okText);
+  $('#fText').classList.toggle('invalid', !okText); $('#eText').setAttribute('aria-invalid', !okText); describeText();
   if (!okName) { $('#eName').focus(); return; }
   if (!okText) { $('#eText').focus(); return; }
   if (!makeJar('e')) return;
   const description = $('#eDesc').value.trim();
+  let added = null;
   if (editing) { Object.assign(editing, { title, description, text, jarId: $('#eJar').value }); persistAndSay('Changes saved'); }
-  else { lib.prompts.push({ id: uid(), jarId: $('#eJar').value, title, description, text, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Prompt saved'); }
-  closeOverlays(); render();
+  else { added = { id: uid(), jarId: $('#eJar').value, title, description, text, fav: false, lastUsed: 0, created: Date.now() }; lib.prompts.push(added); savedTo('e', added.jarId); persistAndSay('Prompt saved'); }
+  closeOverlays(); if (added) showSaved(added, openView); render();
 });
 
 /* delete from the prompt panel, with an inline "are you sure" */
@@ -923,7 +999,7 @@ $('#jarForm').addEventListener('submit', e => {
   const color = ($('input[name=jColor]:checked') || {}).value || 'peach';
   const icon = ($('input[name=jIcon]:checked') || {}).value || 'star';
   if (editingJar) { Object.assign(editingJar, { name, color, icon }); persistAndSay('Jar saved'); }
-  else { const j = { id: uid(), name, color, icon }; jarList().push(j); view = { type: 'jar', id: j.id }; persistAndSay('Jar created'); }
+  else { const j = { id: uid(), name, color, icon }; jarList().push(j); showJar(j.id); persistAndSay('Jar created'); }
   closeOverlays(); render();
 });
 $('#jDelete').addEventListener('click', () => {
@@ -944,7 +1020,7 @@ $('#jDelYes').addEventListener('click', () => {
   moved.forEach(p => { p.jarId = to; });
   const toName = list.find(x => x.id === to).name;
   lib[sec().jars] = list.filter(x => x !== j);
-  if (view.type === 'jar' && view.id === j.id) view = moved.length ? { type: 'jar', id: to } : { type: 'all', id: null };
+  if (view.type === 'jar' && view.id === j.id) { if (moved.length) showJar(to); else view = { type: 'all', id: null }; }
   editingJar = null; persist(); closeOverlays(); render();
   toast(moved.length ? `Jar deleted. ${plural(moved.length, sec().word)} moved to ${toName}` : 'Jar deleted');
 });
@@ -967,14 +1043,55 @@ async function runBackup() {
   else if (!r.canceled) toast('Couldn’t back up. ' + (r.error || ''), true);
   return !!(r.ok || r.canceled);
 }
+/* What is in a backup, before anything else: how much, then every jar with its texts a click away. Long lists are drawn
+ * while scrolling. -> true for "Restore this backup", anything else when it was only a check */
+const HELD_STEP = 200;
+let drawHeld = null;
+function showBackup(r, count) {
+  const l = r.library, rows = [];
+  for (const [title, jars, items] of [['Prompts', l.jars, l.prompts], ['Gits', l.repoJars, l.repos], ['Websites', l.siteJars, l.sites]]) {
+    const byJar = new Map(jars.map(j => [j.id, []]));
+    for (const x of items) byJar.get(x.jarId).push(x);
+    rows.push({ title });
+    for (const j of jars) rows.push({ j, own: byJar.get(j.id) });
+  }
+  const list = $('#checkList'), chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+  const row = (x, i) => {
+    if (x.title) return `<h3>${x.title}</h3>`;
+    const tag = x.own.length ? 'button' : 'div';
+    return `<${tag} class="held-row"${x.own.length ? ` data-held="${i}" aria-expanded="false"` : ''}>${chev}<span class="swatch c-${x.j.color}">${svg(x.j.icon)}</span><span class="label">${esc(x.j.name)}</span><span class="count">${x.own.length ? x.own.length.toLocaleString('en') : r.damage ? 'nothing readable' : 'empty'}</span></${tag}>`;
+  };
+  let at = 0;
+  const more = () => { list.insertAdjacentHTML('beforeend', rows.slice(at, at + HELD_STEP).map((x, i) => row(x, at + i)).join('')); at += HELD_STEP; };
+  list.innerHTML = ''; more();
+  drawHeld = () => { while (at < rows.length && list.scrollTop + list.clientHeight * 3 > list.scrollHeight) more(); };
+  list.onclick = e => {
+    const b = e.target.closest('[data-held]'); if (!b) return;
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', String(open));
+    if (open && !(b.nextElementSibling && b.nextElementSibling.matches('ul'))) b.insertAdjacentHTML('afterend', '<ul>' + rows[b.dataset.held].own.map(x => `<li>${esc(x.title)}</li>`).join('') + '</ul>');
+    else b.nextElementSibling.hidden = !open;
+  };
+  $('#checkTitle').textContent = r.damage ? 'Part of this backup is damaged' : 'This backup can be read';
+  $('#checkDetail').innerHTML = (r.damage ? esc(r.damage[0].toUpperCase() + r.damage.slice(1)) + '. ' : '') + `“${esc(r.name)}” ${r.damage ? 'still ' : ''}holds <b>${count(l)}</b>. ${r.missingPictures ? plural(r.missingPictures, 'website picture') + (r.missingPictures === 1 ? ' isn’t' : ' aren’t') + ' in it. ' : ''}Nothing in your library has changed.`;
+  openOverlay('#checkOverlay', '#checkDone');
+  list.scrollTop = 0;
+  return new Promise(res => { askResolve = res; });
+}
+$('#checkList').addEventListener('scroll', () => { if (drawHeld) drawHeld(); }, { passive: true });
+window.addEventListener('resize', () => { if (drawHeld) drawHeld(); });
+for (const [id, answer] of [['#checkRestore', true], ['#checkDone', false]]) $(id).addEventListener('click', () => { const r = askResolve; askResolve = null; closeOverlays(); if (r) r(answer); });
 async function restore() {
   if (restoring) return;
-  if (readOnly) { await ask('That didn’t work', NOT_NOW, 'OK', false, false); return; }
   /* a big backup takes a moment to read after it was picked: a prompt typed meanwhile would be covered by the question below */
   const r = await whileWaiting('Opening your backup…', 'This can take a moment for a big file.', async () => { const x = await api.importBackup(); return x.ok || x.canceled ? x : { ...x, failed: true }; }); /* failed: a closing window stays open for the message */
   if (r.canceled) return;
   if (!r.ok) { await ask('That didn’t work', r.error || 'The backup couldn’t be read.', 'OK', false, false); return; }
   const count = l => `${plural(l.prompts.length, 'prompt')}, ${plural(l.repos.length, 'git')} and ${plural((l.sites || []).length, 'website')}`;
+  const go = await showBackup(r, count);
+  drawHeld = $('#checkList').onclick = null; $('#checkList').innerHTML = ''; /* a big backup is not kept in the page */
+  if (!go) { api.restoreCancel(); return; }
+  if (readOnly) { api.restoreCancel(); await ask('That didn’t work', NOT_NOW, 'OK', false, false); return; } /* only looking is possible then */
   const yes = await ask('Replace your library?', `Your ${count(lib)} will be replaced by the ${count(r.library)} in “${r.name}”. A copy of your current library is kept in the PromptJar folder first.${r.damage ? ` Careful: part of this backup is damaged (${r.damage}).` : ''}`, 'Replace library', true);
   if (!yes) { api.restoreCancel(); return; }
   fillHold = true; /* the fill-in must not write into the library being replaced */
@@ -1079,11 +1196,11 @@ function goRepo(r) { goOut('Opening ' + r.owner + '/' + r.repo + ' in your brows
 function copyRepoLink(r, btn) { return copyText(repoUrl(r.owner, r.repo), 'Link copied', btn).then(ok => { if (ok) { useRepo(r); afterUse(); } }); }
 function copyRepoClone(r, btn) { return copyText(cloneCommand(r.owner, r.repo), 'Download command copied', btn).then(ok => { if (ok) { useRepo(r); afterUse(); } }); }
 
-function openGitView(r) {
+function openGitView(r, quiet) {
   currentRepo = r;
   $('#gvDelZone').hidden = true;
   fillGitView(r);
-  openPanel('#gitViewOverlay', 'r:' + r.id, '#gvOpen');
+  openPanel('#gitViewOverlay', 'r:' + r.id, quiet ? '' : '#gvOpen');
 }
 function fillGitView(r) {
   const j = rjar(r.jarId);
@@ -1157,7 +1274,7 @@ function openGitEdit(r, link, typed) {
   $('#gTitle').value = r ? r.title : '';
   $('#gDesc').value = r ? r.description : '';
   $('#gNote').value = r ? r.note : '';
-  fillJars('g', r ? r.jarId : (isGits() && view.type === 'jar' ? view.id : lib.repoJars[0].id));
+  fillJars('g', r ? r.jarId : startJar('g', isGits()));
   gFound = r ? { asked: { owner: r.owner, repo: r.repo }, owner: r.owner, repo: r.repo, stars: r.stars, language: r.language, pushedAt: r.pushedAt } : null;
   /* a title that is still the repo's own name changes along with the link; anything else is asked about (gMove) */
   gAuto = { title: r && r.title === r.repo ? r.title : null, desc: null }; setGMove(null); gBase = readFields(G_FIELDS);
@@ -1217,9 +1334,10 @@ $('#gitForm').addEventListener('submit', async e => {
   if (!makeJar('g')) return;
   const info = foundFor(p) || { owner: p.owner, repo: p.repo, stars: null, language: '', pushedAt: 0 };
   const fields = { owner: info.owner, repo: info.repo, title, description: $('#gDesc').value.trim(), note: $('#gNote').value.trim(), jarId: $('#gJar').value, stars: info.stars, language: info.language, pushedAt: info.pushedAt };
+  let added = null;
   if (editingRepo) { Object.assign(editingRepo, fields); persistAndSay('Changes saved'); }
-  else { lib.repos.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Git saved'); }
-  closeOverlays(); render();
+  else { added = { id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }; lib.repos.push(added); savedTo('g', added.jarId); persistAndSay('Git saved'); }
+  closeOverlays(); if (added) showSaved(added, openGitView); render();
 });
 $('#gDupOpen').addEventListener('click', () => { const r = repoById($('#gDupOpen').dataset.id); if (r) leaveForm(typedIn(G_FIELDS, gBase, gAuto), () => { if (lib.repos.includes(r)) openGitView(r); }); });
 
@@ -1244,11 +1362,11 @@ function useSite(s) { s.lastUsed = Date.now(); persistLater(USED_MS); }
 function goSite(s) { goOut('Opening ' + siteDomain(s.url) + ' in your browser', api.openSite(s.url), () => useSite(s)); }
 function copySiteLink(s, btn) { return copyText(s.url, 'Link copied', btn).then(ok => { if (ok) { useSite(s); afterUse(); } }); }
 
-function openSiteView(s) {
+function openSiteView(s, quiet) {
   currentSite = s;
   $('#svDelZone').hidden = true;
   fillSiteView(s);
-  openPanel('#siteViewOverlay', 's:' + s.id, '#svOpen');
+  openPanel('#siteViewOverlay', 's:' + s.id, quiet ? '' : '#svOpen');
 }
 function fillSiteView(s) {
   const j = sjar(s.jarId);
@@ -1293,7 +1411,7 @@ function openSiteEdit(s, link, typed) {
   $('#sTitle').value = s ? s.title : '';
   $('#sDesc').value = s ? s.description : '';
   $('#sNote').value = s ? s.note : '';
-  fillJars('s', s ? s.jarId : (isSites() && view.type === 'jar' ? view.id : lib.siteJars[0].id));
+  fillJars('s', s ? s.jarId : startJar('s', isSites()));
   sFound = s ? { url: s.url, icon: s.icon, image: s.image } : null;
   sOpen = { icon: s ? s.icon : '', image: s ? s.image : '' };
   sAuto = { title: null, desc: null }; sAgainInfo = null; setSMove(null); sBase = readFields(S_FIELDS);
@@ -1370,9 +1488,10 @@ $('#siteForm').addEventListener('submit', async e => {
     for (const k of ['icon', 'image']) if (!pics[k] || pics[k] === sOpen[k]) fields[k] = editingSite[k];
     fields.needsInfo = !!editingSite.needsInfo && !(typed && (editingSite.infoTries || !waiting(editingSite))); /* one whose lookup failed is done once its details are typed by hand; a new note or jar changes nothing */
   }
+  let added = null;
   if (editingSite) { Object.assign(editingSite, fields); if (!fields.needsInfo) { delete editingSite.autoTitle; delete editingSite.infoTries; } persistAndSay('Changes saved'); }
-  else { lib.sites.push({ id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }); persistAndSay('Website saved'); }
-  closeOverlays(); render();
+  else { added = { id: uid(), ...fields, fav: false, lastUsed: 0, created: Date.now() }; lib.sites.push(added); savedTo('s', added.jarId); persistAndSay('Website saved'); }
+  closeOverlays(); if (added) showSaved(added, openSiteView); render();
 });
 $('#sDupOpen').addEventListener('click', () => { const s = siteById($('#sDupOpen').dataset.id); if (s) leaveForm(typedIn(S_FIELDS, sBase, sAuto), () => { if (lib.sites.includes(s)) openSiteView(s); }); });
 $('#sAgain').addEventListener('click', () => siteLookup(true));
@@ -1397,7 +1516,7 @@ $('#svDelYes').addEventListener('click', () => {
 
 function setSection(s) {
   if (s === section) { if ($('#q').value) { $('#q').value = ''; render(); } return; } /* a search is on: the click ends it */
-  closePanel(false); section = s; view = { type: 'all', id: null }; $('#q').value = ''; render();
+  keepBlanks(); closePanel(false); section = s; view = { type: 'all', id: null }; $('#q').value = ''; render();
 }
 
 /* ---------- import bookmarks ---------- */
@@ -1656,7 +1775,7 @@ document.addEventListener('click', e => {
   /* picking a view or jar while searching ends the search, so the click visibly does something */
   const v = t.closest('[data-view]'); if (v) { $('#q').value = ''; view = { type: v.dataset.view, id: null }; render(); return; }
   const je = t.closest('[data-jar-edit]'); if (je) { openJar(jarList().find(j => j.id === je.dataset.jarEdit)); return; }
-  const j = t.closest('[data-jar]'); if (j) { $('#q').value = ''; view = { type: 'jar', id: j.dataset.jar }; render(); return; }
+  const j = t.closest('[data-jar]'); if (j) { $('#q').value = ''; showJar(j.dataset.jar); render(); return; }
   if (t.closest('#newJar')) { openJar(null); return; }
   const s = t.closest('[data-star]'); if (s) { const p = promptById(s.dataset.star); if (p) { p.fav = !p.fav; persist(); render(); toast(p.fav ? 'Added to favorites' : 'Removed from favorites'); } return; }
   const c = t.closest('[data-copy]'); if (c) { const p = promptById(c.dataset.copy); if (p) copyText(p.text, null, c).then(ok => { if (ok) { markUsed(p); afterUse(); } }); return; }
@@ -1684,7 +1803,7 @@ document.addEventListener('click', e => {
   }
   if (t.closest('#vEdit')) { if (current) openEdit(current); return; }
   if (t.closest('#backupBtn')) { closeDataMenu(false); backup(); return; }
-  if (t.closest('#restoreBtn')) { closeDataMenu(false); restore(); return; }
+  if (t.closest('#restoreBtn')) { closeDataMenu(true); restore(); return; }
   if (t.closest('#noticeOk')) { $('#notice').hidden = true; return; }
   if (t.closest('[data-dlg-answer]')) { const c = t.closest('[data-dlg-answer]').dataset.dlgAnswer; answerDlg(c); closeOverlays(); return; }
   if (t.closest('[data-dlg-auto]')) { const b = t.closest('[data-dlg-auto]'); api.setAutoUpdate(b.checked).then(on => { b.checked = on; aboutAuto = on; const el = $('#dlgOverlay.open .about-upd-text'); if (el && dlg && dlg.kind === 'about' && (!dlg.update || dlg.update.state === 'idle')) el.textContent = updateLine(dlg.update, on); }, () => {}); return; }
@@ -1702,7 +1821,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q') renderMain();
   if (t.dataset && t.dataset.blank !== undefined) updatePreview();
   if (t.id === 'eName') { $('#fName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
-  if (t.id === 'eText') { showBlanks(); $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); if (t.value.length >= t.maxLength) toast('That’s as long as a prompt can be (' + t.maxLength.toLocaleString('en') + ' characters). Anything after that was left out.', true); }
+  if (t.id === 'eText') { showBlanks(); $('#fText').classList.remove('invalid'); t.removeAttribute('aria-invalid'); describeText(); if (t.value.length >= t.maxLength) toast('That’s as long as a prompt can be (' + t.maxLength.toLocaleString('en') + ' characters). Anything after that was left out.', true); }
   if (t.id === 'jName') { $('#fJarName').classList.remove('invalid'); t.removeAttribute('aria-invalid'); }
   if (t.id === 'gDesc' || t.id === 'sDesc') { if (t.value) emptied.delete(t.id); else emptied.add(t.id); }
   /* a question about the details of the previous link is over */
@@ -1735,7 +1854,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Enter' && !open && e.target.closest && e.target.closest('#viewOverlay') && e.target.dataset && e.target.dataset.blank !== undefined) { e.preventDefault(); $('#vCopy').click(); }
   if (e.key === 'Tab' && open) {
-    const f = [...open.querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled && x.offsetParent !== null && !(x.type === 'radio' && !x.checked));
+    const f = [...open.querySelectorAll('button,input,select,textarea,[tabindex="0"]')].filter(x => !x.disabled && x.offsetParent !== null && !(x.type === 'radio' && !x.checked));
     if (!f.length) return;
     if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
     else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
@@ -1764,7 +1883,7 @@ api.getTheme().then(paintTheme, () => {});
 api.onMenu(cmd => {
   const open = document.querySelector('.overlay.open');
   /* never throw away a half-typed prompt or jar, or interrupt a question */
-  if (open && ['editOverlay', 'jarOverlay', 'askOverlay', 'gitEditOverlay', 'siteEditOverlay', 'importOverlay'].includes(open.id) && cmd !== 'backup') return;
+  if (open && ['editOverlay', 'jarOverlay', 'askOverlay', 'checkOverlay', 'gitEditOverlay', 'siteEditOverlay', 'importOverlay'].includes(open.id) && cmd !== 'backup') return;
   if (open && cmd !== 'backup') closeOverlays();
   if (cmd === 'add-menu') openAddMenu();
   else if (cmd === 'import-bookmarks') { setSection('sites'); openImport(); }

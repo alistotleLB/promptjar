@@ -551,3 +551,22 @@ test('a file that is gone for a moment while it is swapped still counts as chang
   await assert.rejects(store.saveLibrary(f, withPrompt('Mine 2')), { code: 'CHANGED' });
   assert.equal(titleIn(f), 'Late');
 });
+
+test('lost items: a jar list without one good jar counts, although it is given a new jar; a list that was empty does not', () => {
+  const lost = change => { const raw = { ...store.defaultLibrary(), ...change }; return store.lostCount(raw, store.normalizeLibrary(raw)); };
+  assert.equal(lost({}), 0);
+  assert.equal(lost({ jars: [null] }), 1);
+  assert.equal(lost({ jars: [{ id: 'x' }, 7], repoJars: [{ name: '  ' }] }), 3);
+  assert.equal(lost({ siteJars: [] }), 0);
+  assert.equal(lost({ jars: [null, { id: 'video', name: 'Video' }] }), 1);
+});
+
+test('a library whose only jar is damaged opens with its texts, and the file as it was is kept', async () => {
+  const f = tmpFile();
+  fs.writeFileSync(f, JSON.stringify({ ...store.defaultLibrary(), jars: [null] }));
+  const { library, notice } = await store.loadLibrary(f);
+  assert.equal(library.prompts.length, 11);
+  assert.match(notice, /damaged \(1 item couldn’t be read\)/);
+  const kept = fs.readdirSync(path.dirname(f)).find(x => x.startsWith('library.repaired-'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(path.dirname(f), kept), 'utf8')).jars, [null]);
+});

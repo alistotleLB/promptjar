@@ -273,7 +273,11 @@ handle('pj:import', async () => {
     if (!lib) return { ok: false, error: 'That file isn’t a PromptJar backup. Your prompts weren’t changed.' };
     /* the pictures wait here until the page says the restore really happens */
     pendingImages = { token: Math.random().toString(36).slice(2), map: raw && raw.siteImages && typeof raw.siteImages === 'object' ? raw.siteImages : {}, used: picturesOf(lib) };
-    return { ok: true, library: lib, damage: store.damageText(store.lostCount(raw, lib), store.cutCount(raw)), name: path.basename(r.filePaths[0]), imagesToken: pendingImages.token };
+    const pictures = await siteimages.checkImages(pendingImages.map, pendingImages.used), missing = pictures.missing;
+    /* a picture whose name is damaged was left out of the clean copy, so it can't be looked up either */
+    const bad = pictures.bad + (Array.isArray(raw.sites) ? raw.sites : []).reduce((n, s) => n + (s && typeof s === 'object' ? [s.icon, s.image].filter(x => x && !store.IMAGE_NAME.test(x)).length : 0), 0);
+    const damage = [store.damageText(store.lostCount(raw, lib), store.cutCount(raw)), bad ? bad + ' website picture' + (bad === 1 ? ' is' : 's are') + ' damaged' : ''].filter(Boolean).join(' and ');
+    return { ok: true, library: lib, damage, missingPictures: missing, name: path.basename(r.filePaths[0]), imagesToken: pendingImages.token };
   } catch (err) { console.error('PromptJar: import failed', err); return { ok: false, error: plainError(err) }; }
 });
 

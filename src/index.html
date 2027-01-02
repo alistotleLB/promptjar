@@ -176,7 +176,7 @@
       <div class="field" id="fName"><label for="eName">Name</label><input id="eName" maxlength="120" placeholder="YouTube script outline" aria-describedby="eNameErr"><span class="err" id="eNameErr">Give your prompt a name.</span></div>
       <div class="field"><label for="eDesc">Description <span class="optional">(optional)</span></label><textarea id="eDesc" class="short" maxlength="300" placeholder="What it’s for, or when you use it" aria-describedby="eDescHint"></textarea><span class="hint" id="eDescHint">Shown under the name when you open the prompt.</span></div>
       <div class="field"><label for="eJar">Jar</label><select id="eJar"></select></div>
-      <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="200000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><span class="sr-only" id="eTextCount" role="status"></span><span class="err" id="eTextErr">Write the prompt text.</span></div>
+      <div class="field" id="fText"><label for="eText">Prompt</label><textarea id="eText" maxlength="200000" placeholder="Write a 5-part outline for a video about {topic}…" aria-describedby="eTextHint eTextErr"></textarea><span class="hint" id="eTextHint">Put words in {curly brackets} to make blanks you fill in when you copy.</span><div class="bracket-offer" id="eTextOffer" hidden><span id="eTextLoose"></span><button type="button" class="small-btn" id="eTextTurn">Turn into blanks</button></div><span class="sr-only" id="eTextCount" role="status"></span><span class="err" id="eTextErr">Write the prompt text.</span></div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
@@ -292,6 +292,16 @@
     <h2 id="askTitle"></h2>
     <p class="detail" id="askDetail"></p>
     <div class="modal-actions" id="askActions"><button class="btn btn-ghost" id="askNo">Cancel</button><button class="btn btn-orange" id="askYes">OK</button></div>
+  </div>
+</div>
+
+<!-- what is in a backup: nothing is replaced from here, "Restore this backup" asks first -->
+<div class="overlay" id="checkOverlay">
+  <div class="modal narrow check" role="dialog" aria-modal="true" aria-labelledby="checkTitle" aria-describedby="checkDetail">
+    <h2 id="checkTitle"></h2>
+    <p class="detail" id="checkDetail"></p>
+    <div class="held" id="checkList" tabindex="0" role="group" aria-labelledby="checkTitle"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" id="checkRestore">Restore this backup…</button><button class="btn btn-orange" id="checkDone">Done</button></div>
   </div>
 </div>
 

@@ -51,7 +51,7 @@ It was made by a TV producer who writes prompts all day and was tired of hunting
 
 ## What you can do
 
-- **Fill in the blanks, then copy.** Write `{topic}` or `{client}` in a prompt. PromptJar shows the blanks it found while you type. When you copy the prompt, it asks for each blank and pastes in your words.
+- **Fill in the blanks, then copy.** Write `{topic}` or `{client}` in a prompt. PromptJar shows the blanks it found while you type, and offers to turn words in `[square brackets]` into blanks too. When you copy the prompt, it asks for each blank and pastes in your words.
 - **Keep it tidy in jars.** Colored jars with icons for video, writing, research, or whatever you like, also made while you save something. Star your favorites, and see what you used last.
 - **Save GitHub repos in seconds.** Paste a repo link and the name, description, stars, language and last update appear. Open it, copy the link, or copy the `git clone` command.
 - **Save websites with a picture.** Paste any link and get the title, description, site icon and preview picture. Add your own note.
@@ -114,7 +114,7 @@ Get the latest version from the **[Releases page](https://github.com/alistotleLB
 
 **Do I need an account or internet?** No account, ever. Prompts work fully offline; looking up repos and websites needs internet.
 
-**Can I move my library to another computer?** Yes. Click **Data**, then **Back up**. On the other computer, choose **Check or restore**: it shows how many prompts, gits and websites are in the backup before it replaces anything. Website pictures come along.
+**Can I move my library to another computer?** Yes. Click **Data**, then **Back up**. On the other computer, choose **Check or restore**: it shows what is in the backup, jar by jar. Nothing is replaced until you click **Restore this backup…** and confirm. Website pictures come along.
 
 **Mac or Linux?** Windows only.
 

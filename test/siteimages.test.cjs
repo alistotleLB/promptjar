@@ -16,7 +16,7 @@ const picture = size => ({
 });
 const electron = require.resolve('electron');
 require.cache[electron] = { id: electron, filename: electron, loaded: true, exports: { nativeImage: { createFromBuffer: b => { seen.decoded++; return b.includes('UNREADABLE') ? { isEmpty: () => true } : picture(shown); }, createFromPath: () => { seen.decoded++; return picture(shown); } } } };
-const { saveImage, saveFirstIcon, cleanup, exportImages, importImages, locate, imageSize } = require('../electron/siteimages.cjs');
+const { saveImage, saveFirstIcon, cleanup, exportImages, checkImages, importImages, locate, imageSize } = require('../electron/siteimages.cjs');
 
 /* ---------- smallest files that carry a size ---------- */
 const u16 = n => { const b = Buffer.alloc(2); b.writeUInt16BE(n); return b; };
@@ -197,4 +197,13 @@ test('restore: a picture that can not be shown is refused, and one that is here 
   put(dir, 'abcdef123456.png', bad);
   assert.deepEqual(await importImages(dir, { 'abcdef123456.png': good.toString('base64'), 'abcdef123457.png': bad.toString('base64') }), { count: 1, failed: 0, bad: 1 });
   assert.ok(fs.readFileSync(path.join(dir, 'abcdef123456.png')).equals(good));
+});
+
+test('looking into a backup: says which pictures are missing or damaged, as a restore would, and writes nothing', async () => {
+  const dir = dirFor(), b64 = b => b.toString('base64');
+  const map = { 'good0000.png': b64(png(8, 8)), 'text0000.png': b64(Buffer.from('hello')), 'kind0000.png': b64(jpeg(8, 8)), 'number00.png': 7, 'spare000.png': 'junk' };
+  assert.deepEqual(await checkImages(map, new Set(['good0000.png', 'text0000.png', 'kind0000.png', 'number00.png', 'gone0000.png', 'toString'])), { missing: 2, bad: 3 });
+  assert.deepEqual(await checkImages(null, new Set(['a0000000.png'])), { missing: 1, bad: 0 });
+  assert.deepEqual(await checkImages({}, new Set()), { missing: 0, bad: 0 });
+  assert.deepEqual(files(dir), []);
 });

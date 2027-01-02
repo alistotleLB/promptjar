@@ -111,13 +111,13 @@ function cleanSites(list, jars) {
   return sites;
 }
 
+const isJar = j => !!j && typeof j === 'object' && !!str(j.name, LIMITS.jarName).trim();
 function cleanJars(list, fallbackName) {
   const ids = new Set();
   const jars = [];
   for (const j of list) {
-    if (!j || typeof j !== 'object') continue;
+    if (!isJar(j)) continue;
     const name = str(j.name, LIMITS.jarName).trim();
-    if (!name) continue;
     let id = str(j.id, 60) || uid();
     if (ids.has(id)) id = uid();
     ids.add(id);
@@ -198,6 +198,7 @@ function lostCount(raw, clean) {
   for (const k of ['jars', 'prompts', 'repoJars', 'repos', 'siteJars', 'sites']) {
     if (raw[k] === undefined) continue;
     if (!Array.isArray(raw[k])) n++;
+    else if (/jars$/i.test(k)) n += raw[k].filter(j => !isJar(j)).length; /* not by comparing lengths: a list without one good jar is given a new one */
     else n += Math.max(0, raw[k].length - clean[k].length);
   }
   return n;

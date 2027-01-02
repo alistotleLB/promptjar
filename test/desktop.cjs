@@ -315,7 +315,7 @@ t('restore from a good backup replaces the prompts after asking', async () => {
   const lib = readLib(a.file); lib.prompts = lib.prompts.slice(0, 2);
   fs.writeFileSync(good, JSON.stringify(lib));
   await a.app.evaluate(({ dialog }, o) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [o] }); }, good);
-  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+  await askRestore(a);
   await a.page.click('#askYes');
   await waitSaved(a.file, l => l.prompts.length === 2);
   const kept = fs.readdirSync(a.dataDir).find(f => f.startsWith('library.before-restore-'));
@@ -334,12 +334,14 @@ async function twoPromptBackup(a, extra) {
   fs.writeFileSync(f, JSON.stringify({ ...lib, prompts: lib.prompts.slice(0, 2), ...extra }));
   await a.app.evaluate(({ dialog }, o) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [o] }); }, f);
 }
-const askRestore = async a => { await a.page.click('#dataBtn'); await a.page.click('#restoreBtn'); await a.page.waitForSelector('#askOverlay.open'); };
+/* Data > Check or restore, then on to the question whether to replace the library */
+const askRestore = async a => { await a.page.click('#dataBtn'); await a.page.click('#restoreBtn'); await a.page.click('#checkOverlay.open #checkRestore'); await a.page.waitForSelector('#askOverlay.open'); };
 const PIC = 'abcdef1234567890.png';
+const withPicture = () => ({ sites: [{ ...aSite('fonts', 's-tools'), image: PIC }], siteImages: { [PIC]: makePng(8, 8, [1, 2, 3]).toString('base64') } });
 
 t('restore: Cancel changes nothing', async () => {
   const a = await launch();
-  await twoPromptBackup(a, { siteImages: { [PIC]: makePng(8, 8, [1, 2, 3]).toString('base64') } });
+  await twoPromptBackup(a, withPicture());
   const before = fs.readFileSync(a.file, 'utf8');
   await askRestore(a);
   await a.page.click('#askNo');
@@ -353,7 +355,7 @@ t('restore: Cancel changes nothing', async () => {
 
 t('restore: without a safety copy of the current library, nothing is replaced', async () => {
   const a = await launch();
-  await twoPromptBackup(a, { siteImages: { [PIC]: makePng(8, 8, [1, 2, 3]).toString('base64') } });
+  await twoPromptBackup(a, withPicture());
   await askRestore(a);
   fs.renameSync(a.file, a.file + '.moved'); /* everything is saved, but there is no file to copy: the safety copy fails */
   await a.page.click('#askYes');
@@ -401,7 +403,7 @@ t('restore: while it runs nothing can be added or changed, and closing waits for
   assert.equal(readLib(path.join(b.dataDir, kept)).prompts.length, 11);
 });
 
-t('restore: while a big backup is being read, no form can open under the question that follows', async () => {
+t('restore: while a big backup is being read, no form can open under the window that follows', async () => {
   const a = await launch();
   await twoPromptBackup(a);
   await slowDown(a, 'pj:import', 1500);
@@ -410,8 +412,8 @@ t('restore: while a big backup is being read, no form can open under the questio
   await a.page.keyboard.press('Escape');
   await a.page.keyboard.press('Control+n');
   assert.ok(await a.page.locator('#addMenu').isHidden());
-  await a.page.waitForFunction(() => /Replace your library/.test(document.querySelector('#askTitle').textContent));
-  await a.page.click('#askNo');
+  await a.page.waitForSelector('#checkOverlay.open');
+  await a.page.click('#checkDone');
   await a.page.waitForFunction(() => !document.querySelector('.overlay.open'));
   assert.equal(await a.page.evaluate(() => document.querySelector('.app').inert), false);
   assert.equal(await a.page.locator('.card').count(), 11);
@@ -534,7 +536,7 @@ t('restore is refused while the latest changes are not saved', async () => {
   fs.rmSync(a.file); fs.mkdirSync(a.file); /* from now on every save fails */
   await a.page.click('[data-star="starter-2"]');
   await a.page.waitForFunction(() => /Not saved/.test(document.querySelector('#saved').textContent), null, { timeout: 8000 });
-  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+  await askRestore(a);
   await a.page.click('#askYes');
   await a.page.waitForFunction(() => /Nothing was replaced/.test(document.querySelector('#askTitle').textContent), null, { timeout: 8000 });
   assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.find(p => p.id === 'starter-2').fav), true, 'the unsaved change is still there');
@@ -987,8 +989,7 @@ t('backup carries website pictures; restore puts them back', async () => {
   assert.ok(b.siteImages[s.icon] && b.siteImages[s.image], 'pictures are in the backup');
   assert.ok(!('siteImages' in readLib(a.file)), 'library.json holds no pictures');
   fs.rmSync(path.join(a.dataDir, 'site-images'), { recursive: true });
-  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
-  await a.page.waitForSelector('#askOverlay.open');
+  await askRestore(a);
   assert.match(await a.page.textContent('#askDetail'), /1 website/);
   await a.page.click('#askYes');
   for (let i = 0; i < 30 && !fs.existsSync(path.join(a.dataDir, 'site-images', s.image)); i++) await sleep(100);
@@ -1960,7 +1961,8 @@ t('a start whose load fails shows a stand-in that can not be changed or saved ov
     await a.page.click('#dataBtn'); await a.page.click('#backupBtn');
     await toastSays(a, /nothing to back up/);
     assert.equal(await a.app.evaluate(() => global.__exports), 0);
-    await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+    await chooseBackup(a, require('../electron/store.cjs').defaultLibrary(), '../other-' + n + '.json'); /* looking is possible, replacing isn't */
+    await a.page.click('#checkOverlay.open #checkRestore');
     await a.page.waitForFunction(() => /can’t replace it now/.test(document.querySelector('#askOverlay.open #askDetail').textContent));
     await a.page.click('#askYes');
     await sleep(700);
@@ -2714,6 +2716,406 @@ t('check or restore: the same words in the Data menu, the File menu and the wind
   const labels = await a.app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.map(i => i.label));
   assert.ok(labels.includes('Check or restore a backup…'), labels.join());
   assert.ok(!labels.some(l => /^Restore/.test(l)));
+  await kill(a.app);
+});
+
+/* ---------- usability changes of 0.7.0 ---------- */
+const libWith = change => { const dir = path.join(tmp, 'data' + (++n)); fs.mkdirSync(dir, { recursive: true }); const l = require('../electron/store.cjs').defaultLibrary(); change(l); fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify(l)); return dir; };
+const aGit = (id, jarId, title) => ({ id, owner: 'example', repo: id, title: title || id, description: '', note: '', jarId, stars: 1, language: '', pushedAt: 0, fav: false, lastUsed: 0, created: 1 });
+const aSite = (id, jarId, title) => ({ id, url: 'https://' + id + '.example/', title: title || id, description: '', note: '', jarId, icon: '', image: '', fav: false, lastUsed: 0, created: 1 });
+/* choose this library (or text) in the file window of "Check or restore" */
+const chooseBackup = async (a, content, name = 'backup.json') => {
+  const f = path.join(a.dataDir, name);
+  fs.writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content));
+  await a.app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, f);
+  await a.page.click('#dataBtn'); await a.page.click('#restoreBtn');
+};
+const noWindow = a => a.page.waitForFunction(() => !document.querySelector('.overlay.open'));
+
+t('check a backup: says it can be read and lists the jars with their texts; Done, Escape and a click outside change nothing', async () => {
+  const a = await launch();
+  const before = fs.readFileSync(a.file, 'utf8');
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.jars.push({ id: 'n', name: 'قطارات الليل 🚂', color: 'lilac', icon: 'star' }, { id: 'e', name: 'Nothing here', color: 'sand', icon: 'star' });
+  l.prompts.push({ id: 'n1', jarId: 'n', title: 'ملخص الحلقة', text: 'x', fav: false, lastUsed: 0, created: 1 }, { id: 'n2', jarId: 'n', title: '<img src=x onerror=alert(1)>', text: 'x', fav: false, lastUsed: 0, created: 2 });
+  l.repos = [aGit('kit', 'g-video', 'Subtitle kit')]; l.sites = [aSite('fonts', 's-tools', 'Title fonts'), aSite('posters', 's-inspo', 'Posters')];
+  const row = name => a.page.locator('#checkList .held-row', { hasText: name });
+  for (const leave of ['#checkDone', 'Escape', 'outside', 'Enter']) {
+    await chooseBackup(a, l, 'نسخة احتياطية 🚂.json');
+    await a.page.waitForSelector('#checkOverlay.open');
+    assert.equal(await a.page.textContent('#checkTitle'), 'This backup can be read');
+    assert.equal(await a.page.textContent('#checkDetail'), '“نسخة احتياطية 🚂.json” holds 13 prompts, 1 git and 2 websites. Nothing in your library has changed.');
+    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'checkDone');
+    if (leave === '#checkDone') {
+      assert.deepEqual(await a.page.$$eval('#checkList h3', h => h.map(x => x.textContent)), ['Prompts', 'Gits', 'Websites']);
+      assert.equal(await a.page.locator('#checkList .held-row').count(), 7 + 3 + 3);
+      assert.match(await row('Nothing here').textContent(), /empty/);
+      assert.equal(await a.page.locator('#checkList button', { hasText: 'Nothing here' }).count(), 0, 'nothing to open there');
+      assert.equal(await a.page.locator('#checkList li').count(), 0, 'closed at first');
+      await row('قطارات الليل').click();
+      assert.deepEqual(await a.page.$$eval('#checkList li', x => x.map(i => i.textContent)), ['ملخص الحلقة', '<img src=x onerror=alert(1)>']);
+      assert.equal(await row('قطارات الليل').getAttribute('aria-expanded'), 'true');
+      await row('قطارات الليل').click();
+      assert.equal(await a.page.locator('#checkList li:visible').count(), 0);
+      await a.page.locator('#checkList button', { hasText: 'Inspiration' }).click();
+      assert.deepEqual(await a.page.$$eval('#checkList li', x => x.filter(i => i.offsetParent).map(i => i.textContent)), ['Posters']);
+    }
+    if (leave === 'outside') await a.page.mouse.click(5, 5); else if (leave.startsWith('#')) await a.page.click(leave); else await a.page.keyboard.press(leave);
+    await noWindow(a);
+    assert.equal(await a.page.evaluate(() => document.activeElement.id), 'dataBtn', leave + ': the keyboard is back where it started');
+  }
+  await sleep(600);
+  assert.equal(fs.readFileSync(a.file, 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(a.dataDir).filter(f => f.startsWith('library.before-restore-')), []);
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('check a backup: "Restore this backup" still asks before replacing anything, also double-clicked', async () => {
+  const a = await launch();
+  const l = readLib(a.file); l.prompts = l.prompts.slice(0, 2);
+  await chooseBackup(a, l);
+  await a.page.waitForSelector('#checkOverlay.open');
+  await a.page.dblclick('#checkRestore');
+  await sleep(300);
+  assert.match(await a.page.textContent('#askOverlay.open #askTitle'), /^Replace your library\?$/);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.length), 11);
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'askNo');
+  await a.page.click('#askNo'); await noWindow(a);
+  assert.equal(await a.page.evaluate(() => window.__pj.lib.prompts.length), 11);
+  await chooseBackup(a, l);
+  await a.page.waitForSelector('#checkOverlay.open');
+  await a.page.focus('#checkRestore'); await a.page.keyboard.press('Enter');
+  await a.page.waitForSelector('#askOverlay.open'); await a.page.click('#askYes');
+  await waitSaved(a.file, x => x.prompts.length === 2);
+  await kill(a.app);
+});
+
+t('check a backup: a damaged, an empty and an unreadable one say so', async () => {
+  const a = await launch();
+  const l = readLib(a.file); l.prompts = [l.prompts[0], null, 7];
+  await chooseBackup(a, l, 'damaged.json');
+  await a.page.waitForSelector('#checkOverlay.open');
+  assert.equal(await a.page.textContent('#checkTitle'), 'Part of this backup is damaged');
+  assert.match(await a.page.textContent('#checkDetail'), /2 items couldn’t be read\. “damaged\.json” still holds 1 prompt, 0 gits and 0 websites\. Nothing in your library has changed\./);
+  assert.match(await a.page.textContent('#checkList'), /Writingnothing readable/, 'not "empty": its texts may be the ones that are damaged');
+  await a.page.click('#checkRestore');
+  assert.match(await a.page.textContent('#askOverlay.open #askDetail'), /Careful: part of this backup is damaged \(2 items couldn’t be read\)/);
+  await a.page.click('#askNo'); await noWindow(a);
+  const good = readLib(a.file);
+  await chooseBackup(a, { ...good, jars: [null] }, 'no-jars.json');
+  await a.page.waitForSelector('#checkOverlay.open');
+  assert.match(await a.page.textContent('#checkDetail'), /^1 item couldn’t be read\./, 'the only jar was unreadable');
+  await a.page.click('#checkDone'); await noWindow(a);
+  const site = (id, image) => ({ ...aSite(id, 's-tools'), image }), png = makePng(8, 8, [1, 2, 3]), pic = i => PIC.replace('0', i);
+  await chooseBackup(a, { ...good, sites: [site('a', pic(1)), site('b', pic(2)), { ...site('c', pic(3)), icon: 'abcdef12.pn' }], siteImages: { [pic(1)]: png.toString('base64'), [pic(2)]: png.subarray(0, 40).toString('base64') } }, 'pictures.json');
+  await a.page.waitForSelector('#checkOverlay.open');
+  assert.equal(await a.page.textContent('#checkTitle'), 'Part of this backup is damaged');
+  assert.equal(await a.page.textContent('#checkDetail'), '2 website pictures are damaged. “pictures.json” still holds 11 prompts, 0 gits and 3 websites. 1 website picture isn’t in it. Nothing in your library has changed.');
+  assert.ok(!fs.existsSync(path.join(a.dataDir, 'site-images', pic(1))), 'looking writes no picture');
+  await a.page.click('#checkDone'); await noWindow(a);
+  await chooseBackup(a, { ...good, sites: [site('a', pic(1))], siteImages: { [pic(1)]: png.toString('base64') } }, 'fine.json');
+  await a.page.waitForSelector('#checkOverlay.open');
+  assert.equal(await a.page.textContent('#checkTitle'), 'This backup can be read');
+  assert.doesNotMatch(await a.page.textContent('#checkDetail'), /picture/);
+  await a.page.click('#checkDone'); await noWindow(a);
+  await chooseBackup(a, { ...l, prompts: [], repos: [], sites: [] }, 'empty.json');
+  await a.page.waitForSelector('#checkOverlay.open');
+  assert.match(await a.page.textContent('#checkDetail'), /holds 0 prompts, 0 gits and 0 websites/);
+  await a.page.click('#checkDone'); await noWindow(a);
+  for (const bad of ['', '{"app":"promptjar","prompts":[{"id"', '[]']) {
+    await chooseBackup(a, bad, 'bad.json');
+    await a.page.waitForFunction(() => /isn’t a PromptJar backup/.test((document.querySelector('#askOverlay.open #askDetail') || {}).textContent || ''));
+    await a.page.click('#askYes'); await noWindow(a);
+  }
+  await kill(a.app);
+});
+
+t('check a backup: 10,000 jars and a jar with 10,000 texts open quickly, and by keyboard nothing is out of reach', async () => {
+  const a = await launch();
+  const l = require('../electron/store.cjs').defaultLibrary();
+  l.jars = [];
+  for (let i = 0; i < 10000; i++) l.jars.push({ id: i === 9999 ? 'video' : 'j' + i, name: 'Jar ' + i, color: 'mint', icon: 'star' });
+  l.prompts = [];
+  for (let i = 0; i < 10000; i++) l.prompts.push({ id: 'p' + i, jarId: 'video', title: 'Text ' + i, text: 'x', fav: false, lastUsed: 0, created: i });
+  await setSize(a, 900, 600);
+  /* the longest time in which the page could draw nothing, from choosing the backup until its list is there */
+  await a.page.evaluate(() => { let last = performance.now(); window.__longest = 0; (function tick() { const now = performance.now(); window.__longest = Math.max(window.__longest, now - last); last = now; if (!window.__seen) requestAnimationFrame(tick); if (document.querySelector('#checkOverlay.open')) window.__seen = true; })(); });
+  await chooseBackup(a, l);
+  await a.page.waitForSelector('#checkOverlay.open', { timeout: 15000 });
+  await a.page.waitForFunction(() => window.__seen);
+  const drawn = await a.page.evaluate(() => window.__longest);
+  assert.ok(drawn > 0);
+  /* by keyboard only, although no jar on the first page can be opened: Tab reaches the list, End goes down it */
+  for (let i = 0; i < 5 && await a.page.evaluate(() => document.activeElement.id) !== 'checkList'; i++) await a.page.keyboard.press('Tab');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'checkList');
+  const top = () => a.page.evaluate(() => document.querySelector('#checkList').scrollTop);
+  await a.page.keyboard.press('End');
+  await a.page.waitForFunction(() => document.querySelector('#checkList').scrollTop > 1000);
+  const first = await top();
+  await a.page.keyboard.press('End');
+  await a.page.waitForFunction(x => document.querySelector('#checkList').scrollTop > x, first);
+  const ms = await a.page.evaluate(async () => { const c = document.querySelector('#checkList'), t = performance.now(); for (let i = 0; i < 400 && !/Websites/.test(c.textContent); i++) { c.scrollTop = 1e9; await new Promise(r => requestAnimationFrame(r)); } return performance.now() - t; });
+  assert.ok(/Jar 9999/.test(await a.page.textContent('#checkList')) && /Websites/.test(await a.page.textContent('#checkList')), 'scrolling brings the rest');
+  const opened = await a.page.evaluate(() => { const t = performance.now(); document.querySelector('#checkList button').click(); document.body.offsetHeight; return performance.now() - t; });
+  assert.equal(await a.page.locator('#checkList li').count(), 10000);
+  console.log('     held up for ' + Math.round(drawn) + ' ms, 10,000 texts in ' + Math.round(opened) + ' ms, scrolled to the end in ' + Math.round(ms) + ' ms');
+  assert.ok(drawn < 1000 && opened < 700, drawn + ' ' + opened);
+  await a.page.keyboard.press('Shift+Tab'); await a.page.keyboard.press('Tab');
+  assert.ok(await a.page.evaluate(() => document.querySelector('#checkOverlay').contains(document.activeElement)));
+  const done = await box(a.page, '#checkDone');
+  assert.ok(done.b <= await a.page.evaluate(() => innerHeight) && done.t > 0, 'the buttons stay in view');
+  await a.page.click('#checkDone'); await noWindow(a);
+  await kill(a.app);
+});
+
+const openPanelIs = page => page.evaluate(() => { const p = document.querySelector('.panel.open'); return p ? p.querySelector('h2').textContent : null; });
+
+t('side panel: closes when a jar is made or opened that does not hold the open text, in every section', async () => {
+  const a = await launch(libWith(l => { l.repos = [aGit('kit', 'g-video')]; l.sites = [aSite('fonts', 's-tools')]; }));
+  for (const [s, open, own, other] of [['prompts', '[data-open="starter-1"]', 'video', 'writing'], ['gits', '[data-ropen="kit"]', 'g-video', 'g-ai'], ['sites', '[data-sopen="fonts"]', 's-tools', 's-inspo']]) {
+    await a.page.click('[data-section="' + s + '"]');
+    await a.page.click(open);
+    const title = await openPanelIs(a.page);
+    assert.ok(title);
+    await a.page.click('[data-jar="' + own + '"]');
+    assert.equal(await openPanelIs(a.page), title, s + ': its own jar keeps it open');
+    for (const v of ['all', 'fav', 'recent']) { await a.page.click('[data-view="' + v + '"]'); assert.equal(await openPanelIs(a.page), title, s + ': ' + v); }
+    await a.page.fill('#q', 'zzz'); assert.equal(await openPanelIs(a.page), title, s + ': a search keeps it open');
+    await a.page.click('[data-jar="' + other + '"]');
+    assert.equal(await openPanelIs(a.page), null, s + ': another jar closes it');
+    assert.equal(await a.page.evaluate(() => document.activeElement.dataset.jar), other, 'the keyboard stays on the jar');
+    await a.page.click('[data-view="all"]'); await a.page.click(open);
+    await a.page.click('#newJar'); await a.page.fill('#jName', 'قطارات 🚂'); await a.page.click('#jarForm button[type=submit]');
+    await noWindow(a);
+    assert.equal(await openPanelIs(a.page), null, s + ': a new jar closes it');
+    assert.equal(await a.page.locator('.app.has-panel').count(), 0);
+  }
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('side panel: a jar deleted while its text is open takes the panel along; renaming a jar leaves it', async () => {
+  const a = await launch();
+  await a.page.click('[data-jar="video"]'); await a.page.click('[data-open="starter-1"]');
+  await a.page.click('[data-jar-edit="video"]'); await a.page.fill('#jName', 'Scripts'); await a.page.click('#jarForm button[type=submit]');
+  assert.equal(await openPanelIs(a.page), 'YouTube script outline');
+  await a.page.click('[data-jar-edit="video"]'); await a.page.click('#jDelete'); await a.page.selectOption('#jMoveTo', { label: 'Writing' }); await a.page.click('#jDelYes');
+  await noWindow(a);
+  assert.equal(await a.page.textContent('#title'), 'Writing');
+  assert.equal(await openPanelIs(a.page), 'YouTube script outline', 'it moved there too');
+  await kill(a.app);
+});
+
+t('side panel: a new text that is saved while one is open takes its place; with none open, none opens; an edit stays', async () => {
+  const a = await launch(libWith(l => { l.repos = [aGit('kit', 'g-video')]; l.sites = [aSite('fonts', 's-tools')]; }));
+  const addPrompt = async title => { await a.page.click('#addBtn'); await a.page.fill('#eName', title); await a.page.fill('#eText', 'About {القناة} and {topic}'); await a.page.click('#eSave'); await noWindow(a); };
+  await addPrompt('Without a panel');
+  assert.equal(await openPanelIs(a.page), null);
+  await a.page.click('[data-open="starter-1"]');
+  await addPrompt('مقطع ترويجي 🚂');
+  assert.equal(await openPanelIs(a.page), 'مقطع ترويجي 🚂');
+  assert.equal(await a.page.textContent('.card.sel h3'), 'مقطع ترويجي 🚂');
+  assert.deepEqual(await a.page.$$eval('#vFills [data-blank]', b => b.map(x => x.value)), ['', '']);
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'addBtn', 'the keyboard goes back to the button');
+  await a.page.click('#vCopy');
+  await a.page.waitForFunction(() => /opied/.test(document.querySelector('#toastText').textContent));
+  assert.equal(await a.app.evaluate(() => global.__clip), 'About {القناة} and {topic}');
+  /* in a narrow window the panel lies over the button: the keyboard goes into the panel */
+  await setSize(a, 900, 600);
+  await a.page.keyboard.press('Control+n'); await a.page.keyboard.press('1');
+  await a.page.fill('#eName', 'In a narrow window'); await a.page.fill('#eText', 'x {topic}'); await a.page.click('#eSave'); await noWindow(a);
+  assert.equal(await openPanelIs(a.page), 'In a narrow window');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'b0');
+  await setSize(a, 1280, 800);
+  await a.page.click('#vEdit'); await a.page.fill('#eName', 'Renamed'); await a.page.click('#eSave'); await noWindow(a);
+  assert.equal(await openPanelIs(a.page), 'Renamed');
+  await a.page.click('[data-section="gits"]'); await a.page.click('[data-ropen="kit"]');
+  await a.page.click('#addBtn'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper');
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
+  await a.page.click('#gSave'); await noWindow(a);
+  assert.equal(await openPanelIs(a.page), 'whisper');
+  await a.page.click('[data-section="sites"]'); await a.page.click('[data-sopen="fonts"]');
+  await a.page.click('#addBtn'); await a.page.fill('#sUrl', S('/page'));
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#sLookup').textContent));
+  await a.page.click('#sSave'); await noWindow(a);
+  assert.equal(await openPanelIs(a.page), 'Cozy Fonts');
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('side panel: what was typed in the blanks is there again after PromptJar closed or changed the panel by itself', async () => {
+  const a = await launch();
+  const values = () => a.page.$$eval('#vFills [data-blank]', b => b.map(x => x.value));
+  const type = async () => { await a.page.click('[data-view="all"]'); await a.page.click('[data-open="starter-1"]'); await a.page.fill('#b0', 'قطارات الليل 🚂'); };
+  await type(); await a.page.click('[data-jar="writing"]');
+  await a.page.click('[data-open="starter-5"]'); assert.deepEqual(await values(), [''], 'another text starts empty');
+  await a.page.click('[data-view="all"]'); await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['قطارات الليل 🚂', '']);
+  assert.match(await a.page.textContent('#vText'), /قطارات الليل 🚂/);
+  await a.page.click('#addBtn'); await a.page.fill('#eName', 'New one'); await a.page.fill('#eText', 'x {topic}'); await a.page.click('#eSave'); await noWindow(a);
+  assert.deepEqual(await values(), [''], 'the same blank name in another text starts empty');
+  await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['قطارات الليل 🚂', '']);
+  /* another section, and a git added from here */
+  await a.page.click('[data-section="gits"]'); await a.page.click('[data-section="prompts"]'); await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['قطارات الليل 🚂', '']);
+  await a.page.fill('#b0', 'قطارات الليل 🚂'); await pick(a.page, 'git'); await a.page.keyboard.press('Escape'); await noWindow(a); await a.page.click('[data-section="prompts"]'); await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['قطارات الليل 🚂', '']);
+  /* its text edited while it is open: the blanks that are still there keep their words */
+  await a.page.click('#vEdit'); await a.page.fill('#eText', '{new one} about {topic}'); await a.page.click('#eSave'); await noWindow(a);
+  assert.deepEqual(await values(), ['', 'قطارات الليل 🚂']);
+  assert.match(await a.page.textContent('#vText'), /about قطارات الليل 🚂/);
+  /* opened from the gits side through the search, then a git saved: the boxes were never emptied, and closing by hand still empties them */
+  await a.page.click('[data-section="gits"]'); await a.page.fill('#q', 'YouTube script'); await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['', 'قطارات الليل 🚂']);
+  await a.page.keyboard.press('Control+n'); await a.page.keyboard.press('2'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper');
+  await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent)); await a.page.click('#gSave'); await noWindow(a);
+  assert.equal(await openPanelIs(a.page), 'whisper');
+  await a.page.fill('#q', 'YouTube script'); await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['', 'قطارات الليل 🚂']);
+  /* closed by hand: as before, it starts empty */
+  await a.page.click('#viewOverlay [data-panel-close]'); await a.page.click('[data-open="starter-1"]');
+  assert.deepEqual(await values(), ['', '']);
+  await kill(a.app);
+});
+
+t('new item: starts in the jar last saved to, for each section apart, also after a restart; inside a jar that jar wins', async () => {
+  const dir = libWith(l => { l.jars.push({ id: 'n', name: 'قطارات 🚂', color: 'lilac', icon: 'star' }); });
+  const a = await launch(dir);
+  const startsIn = async (x, k) => { await x.page.click('#addBtn'); const jar = await chosenJar(x.page, k); await x.page.click({ e: '#editOverlay', g: '#gitEditOverlay', s: '#siteEditOverlay' }[k] + ' .btn-ghost[data-close]'); await noWindow(x); return jar; };
+  const save = async (title, jar) => { await a.page.click('#addBtn'); await a.page.fill('#eName', title); await a.page.fill('#eText', 'x'); if (jar) await a.page.selectOption('#eJar', { label: jar }); await a.page.click('#eSave'); await noWindow(a); };
+  assert.equal(await startsIn(a, 'e'), 'Video and scripts', 'nothing saved yet: the first jar');
+  await save('One', 'قطارات 🚂');
+  assert.equal(await startsIn(a, 'e'), 'قطارات 🚂');
+  await a.page.click('[data-jar="research"]'); assert.equal(await startsIn(a, 'e'), 'Research', 'inside a jar, that jar');
+  await a.page.click('[data-view="all"]'); assert.equal(await startsIn(a, 'e'), 'قطارات 🚂', 'only looking changes nothing');
+  await a.page.click('[data-open="starter-3"]'); await a.page.click('#vEdit'); await a.page.click('#eSave'); await noWindow(a);
+  assert.equal(await startsIn(a, 'e'), 'قطارات 🚂', 'editing an old text changes nothing');
+  await a.page.click('[data-section="gits"]'); assert.equal(await startsIn(a, 'g'), 'AI tools', 'gits have their own');
+  await a.page.click('#addBtn'); await a.page.fill('#gUrl', 'https://github.com/openai/whisper'); await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#gLookup').textContent));
+  await a.page.selectOption('#gJar', { label: 'Video' }); await a.page.click('#gSave'); await noWindow(a);
+  assert.equal(await startsIn(a, 'g'), 'Video');
+  await a.page.click('[data-section="sites"]');
+  await a.page.click('#addBtn'); await a.page.fill('#sUrl', S('/page')); await a.page.waitForFunction(() => /Found it/.test(document.querySelector('#sLookup').textContent));
+  await newJarIn(a.page, 's'); await a.page.fill('#sNewJar', 'Trains'); await a.page.click('#sSave'); await noWindow(a);
+  assert.equal(await startsIn(a, 's'), 'Trains', 'also one made in the form');
+  await waitSaved(a.file, l => l.sites.length === 1);
+  await closeNormally(a.app);
+  const b = await launch(dir, null, a.profile);
+  assert.equal(await startsIn(b, 'e'), 'قطارات 🚂', 'after a restart');
+  await b.page.click('[data-section="gits"]'); assert.equal(await startsIn(b, 'g'), 'Video');
+  await b.page.click('[data-section="prompts"]');
+  await b.page.hover('[data-jar="n"]'); await b.page.click('[data-jar-edit="n"]'); await b.page.click('#jDelete'); await b.page.selectOption('#jMoveTo', { label: 'Training' }); await b.page.click('#jDelYes'); await noWindow(b);
+  await b.page.click('[data-view="all"]');
+  assert.equal(await startsIn(b, 'e'), 'Video and scripts', 'its jar is gone: the first one');
+  await kill(b.app);
+});
+
+t('new item: a damaged note of the last jar does no harm', async () => {
+  const a = await launch();
+  for (const junk of ['{', 'null', '[]', '"x"', '{"e":{"a":1}}', '{"e":"gone"}']) {
+    await a.page.evaluate(j => localStorage.setItem('pj.lastJar', j), junk);
+    await a.page.reload();
+    await a.page.waitForFunction(() => window.__pj && !document.body.classList.contains('loading'));
+    await a.page.click('#addBtn');
+    assert.equal(await chosenJar(a.page, 'e'), 'Video and scripts', junk);
+  }
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('square brackets: an offer to turn them into blanks, never by itself; the cursor stays and Ctrl+Z takes it back', async () => {
+  const a = await launch();
+  const offer = () => a.page.evaluate(() => { const o = document.querySelector('#eTextOffer'); return o.hidden ? null : o.querySelector('span').textContent; });
+  const text = () => a.page.inputValue('#eText');
+  await a.page.click('#addBtn'); await a.page.fill('#eName', 'Brief');
+  assert.equal(await offer(), null);
+  await a.page.click('#eText');
+  await a.page.keyboard.type('Brief [the guest');
+  assert.equal(await offer(), null, 'not yet');
+  await a.page.keyboard.type(']');
+  assert.equal(await offer(), '[the guest] looks like a blank.');
+  assert.equal(await a.page.textContent('#eTextTurn'), 'Turn into a blank');
+  await a.page.keyboard.type(' in [المدينة]');
+  assert.equal(await offer(), '[the guest] and [المدينة] look like blanks.');
+  assert.equal(await a.page.textContent('#eTextTurn'), 'Turn into blanks');
+  assert.ok(await a.page.locator('#eTextHint').isHidden(), 'it takes the place of the how-to');
+  assert.match(await a.page.textContent('#eTextCount'), /look like blanks/, 'also said aloud');
+  const described = () => a.page.evaluate(() => document.querySelector('#eText').getAttribute('aria-describedby').split(' ').map(i => document.getElementById(i).textContent).join(' '));
+  assert.equal(await described(), '[the guest] and [المدينة] look like blanks.', 'and told with the text box');
+  await a.page.evaluate(() => document.querySelector('#eText').setSelectionRange(5, 5));
+  await a.page.click('#eTextTurn');
+  assert.equal(await text(), 'Brief {the guest} in {المدينة}');
+  assert.equal(await offer(), null);
+  assert.match(await a.page.textContent('#eTextHint'), /^2 blanks found:/);
+  assert.deepEqual(await a.page.evaluate(() => { const b = document.querySelector('#eText'); return [document.activeElement.id, b.selectionStart, b.selectionEnd]; }), ['eText', 5, 5]);
+  await a.page.keyboard.press('Control+z');
+  assert.equal(await text(), 'Brief [the guest] in [المدينة]');
+  assert.match(await offer(), /look like blanks/);
+  /* next to real blanks both lines show */
+  await a.page.fill('#eText', '{topic} [a b] [c d] [e f] [g h] [<b>i</b>]');
+  assert.match(await a.page.textContent('#eTextHint'), /^1 blank found:/);
+  assert.ok(await a.page.locator('#eTextHint').isVisible());
+  assert.equal(await offer(), '[a b], [c d], [e f] and 2 more look like blanks.');
+  assert.match(await described(), /^\[a b\].* 1 blank found:/);
+  await a.page.fill('#eText', ''); await a.page.click('#eSave');
+  assert.match(await described(), /Write the prompt text\.$/, 'the error is told only while it shows');
+  await a.page.fill('#eText', '{topic} [a b] [c d] [e f] [g h] [<b>i</b>]');
+  assert.doesNotMatch(await described(), /Write the prompt text/);
+  /* saving without pressing keeps the brackets */
+  await a.page.click('#eSave'); await noWindow(a);
+  await waitSaved(a.file, l => l.prompts.some(p => p.text === '{topic} [a b] [c d] [e f] [g h] [<b>i</b>]'));
+  /* an old prompt gets the offer when it is opened for editing, and a new form starts without it */
+  await a.page.click('#grid .card-open:text-is("Brief")'); await a.page.click('#vEdit');
+  assert.match(await offer(), /and 2 more/);
+  await a.page.focus('#eText'); await a.page.keyboard.press('Tab');
+  assert.equal(await a.page.evaluate(() => document.activeElement.id), 'eTextTurn');
+  await a.page.keyboard.press('Enter');
+  assert.equal(await text(), '{topic} {a b} {c d} {e f} {g h} {<b>i</b>}');
+  await a.page.click('#eSave'); await noWindow(a);
+  await a.page.click('#addBtn'); assert.equal(await offer(), null);
+  for (const s of ['See [the site](https://a.example)', '- [ ] one\n- [x] two', 'Source [1]', '`[code]`']) { await a.page.fill('#eText', s); assert.equal(await offer(), null, s); assert.match(await a.page.textContent('#eTextHint'), /Put words in/); }
+  assert.deepEqual(a.errors, []);
+  await kill(a.app);
+});
+
+t('square brackets: the longest text with thousands of them stays quick, and the button is in view in a small window', async () => {
+  const a = await launch();
+  await setSize(a, 900, 600);
+  await a.page.click('#addBtn'); await a.page.click('#eText');
+  await a.page.keyboard.type('Brief [the guest]');
+  const b = await box(a.page, '#eTextTurn'), foot = await box(a.page, '#editForm .modal-actions');
+  assert.ok(b.b <= foot.t, 'the button is above the bottom row: ' + b.b + ' ' + foot.t);
+  assert.ok(b.b - b.t >= 32, 'big enough: ' + (b.b - b.t));
+  /* put in directly: Playwright's own fill takes minutes for this many lines */
+  const put = lines => a.page.evaluate(n => { const b = document.querySelector('#eText'); b.value = ('[the guest] on line\n').repeat(n - 1) + '[last one]'; b.dispatchEvent(new Event('input', { bubbles: true })); b.setSelectionRange(7, 7); }, lines);
+  const turn = () => a.page.evaluate(() => { const t = performance.now(); document.querySelector('#eTextTurn').click(); document.body.offsetHeight; return performance.now() - t; });
+  for (const lines of [300, 301]) { /* the two ways it is done */
+    await put(lines);
+    const took = await turn();
+    console.log('     ' + lines + ' lines: ' + Math.round(took) + ' ms');
+    assert.ok(took < 3000, lines + ' lines: ' + took);
+    assert.ok(!(await a.page.inputValue('#eText')).includes('['));
+    assert.equal(await a.page.evaluate(() => document.querySelector('#eText').selectionStart), 7);
+    await a.page.keyboard.press('Control+z');
+    assert.equal(await a.page.inputValue('#eText'), ('[the guest] on line\n').repeat(lines - 1) + '[last one]', lines + ' lines: Ctrl+Z takes it back');
+  }
+  /* twice in a long text, with typing in between: each can be taken back */
+  await put(301); await turn(); await a.page.keyboard.press('Control+Home'); await a.page.keyboard.type('[a second one] ');
+  const typed = await a.page.inputValue('#eText');
+  await turn(); await a.page.keyboard.press('Control+z');
+  assert.equal(await a.page.inputValue('#eText'), typed);
+  await a.page.keyboard.press('Control+z');
+  assert.ok((await a.page.inputValue('#eText')).startsWith('{the guest}'), 'the typing');
+  await a.page.keyboard.press('Control+z');
+  assert.equal(await a.page.inputValue('#eText'), ('[the guest] on line\n').repeat(300) + '[last one]', 'and the first time');
+  await put(10000);
+  const ms = await turn();
+  console.log('     turned 10,000 in ' + Math.round(ms) + ' ms');
+  const v = await a.page.inputValue('#eText');
+  assert.ok(!v.includes('[') && v.endsWith('{last one}') && v.length === 9999 * 20 + 10, 'all of them, nothing lost');
+  assert.ok(ms < 1000, String(ms));
   await kill(a.app);
 });
 
